@@ -15,9 +15,14 @@ import {
   FileSpreadsheet,
   Zap,
   PackagePlus,
+  RefreshCw,
+  CheckCircle2,
+  AlertTriangle,
+  DatabaseBackup,
 } from 'lucide-react';
 import type { CategoryItem, ProductItem } from '../data/products';
 import type { ResolvedAdminProduct } from '../lib/productImportExport';
+import type { BrowserSyncResult } from '../lib/browserProductSync';
 
 interface AdminProductTableProps {
   products: ResolvedAdminProduct[];
@@ -38,6 +43,12 @@ interface AdminProductTableProps {
   onGoImportExport: () => void;
   onOpenFlashSaleShowcase?: () => void;
   onOpenStockImport?: (filter?: 'all' | 'low' | 'out') => void;
+  unsyncedBrowserCount?: number;
+  isSyncingBrowser?: boolean;
+  browserSyncReport?: BrowserSyncResult | null;
+  onSyncBrowserProducts?: () => void;
+  onDismissBrowserSyncReport?: () => void;
+  onOpenLegacyRecovery?: () => void;
 }
 
 export const AdminProductTable: React.FC<AdminProductTableProps> = ({
@@ -55,6 +66,12 @@ export const AdminProductTable: React.FC<AdminProductTableProps> = ({
   onGoImportExport,
   onOpenFlashSaleShowcase,
   onOpenStockImport,
+  unsyncedBrowserCount = 0,
+  isSyncingBrowser = false,
+  browserSyncReport,
+  onSyncBrowserProducts,
+  onDismissBrowserSyncReport,
+  onOpenLegacyRecovery,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string>('all');
@@ -225,6 +242,70 @@ export const AdminProductTable: React.FC<AdminProductTableProps> = ({
         </div>
       </div>
 
+      {/* Browser-cached custom products recovery / sync banners */}
+      {browserSyncReport &&
+        (browserSyncReport.syncedCustomCount > 0 || browserSyncReport.syncedEditedCount > 0) && (
+          <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 flex items-start justify-between gap-3">
+            <div className="flex items-start gap-2.5 text-xs text-emerald-900">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+              <div className="space-y-0.5">
+                <div className="font-bold">
+                  Đã đồng bộ {browserSyncReport.syncedCustomCount} sản phẩm thêm mới
+                  {browserSyncReport.syncedEditedCount > 0
+                    ? ` & ${browserSyncReport.syncedEditedCount} chỉnh sửa`
+                    : ''}{' '}
+                  từ trình duyệt vào Admin &amp; Kho
+                </div>
+                {browserSyncReport.syncedProductNames.length > 0 && (
+                  <div className="text-emerald-800">
+                    {browserSyncReport.syncedProductNames.slice(0, 6).join(', ')}
+                    {browserSyncReport.syncedProductNames.length > 6
+                      ? ` (+${browserSyncReport.syncedProductNames.length - 6} SP khác)`
+                      : ''}
+                  </div>
+                )}
+              </div>
+            </div>
+            {onDismissBrowserSyncReport && (
+              <button
+                type="button"
+                onClick={onDismissBrowserSyncReport}
+                className="p-1 rounded-lg hover:bg-emerald-100 text-emerald-700 cursor-pointer shrink-0"
+                aria-label="Đóng thông báo"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
+        )}
+
+      {unsyncedBrowserCount > 0 && (
+        <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="flex items-start gap-2.5 text-xs text-amber-900">
+            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <div>
+              <div className="font-bold">
+                Phát hiện {unsyncedBrowserCount} sản phẩm đang hiện trên trang khách (lưu ở trình duyệt) chưa đồng bộ vào Admin
+              </div>
+              <div className="text-amber-800 mt-0.5">
+                Bấm đồng bộ để đưa toàn bộ sản phẩm, ảnh và tồn kho lên hệ thống Admin &amp; đồng bộ mọi thiết bị.
+              </div>
+            </div>
+          </div>
+          {onSyncBrowserProducts && (
+            <button
+              type="button"
+              disabled={isSyncingBrowser}
+              onClick={onSyncBrowserProducts}
+              className="px-3.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isSyncingBrowser ? 'animate-spin' : ''}`} />
+              <span>{isSyncingBrowser ? 'Đang đồng bộ...' : `Đồng bộ ${unsyncedBrowserCount} SP ngay`}</span>
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Filter & Search Bar */}
       <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
@@ -344,6 +425,16 @@ export const AdminProductTable: React.FC<AdminProductTableProps> = ({
               >
                 + Thêm sản phẩm
               </button>
+              {onOpenLegacyRecovery && (
+                <button
+                  type="button"
+                  onClick={onOpenLegacyRecovery}
+                  className="px-3.5 py-2 rounded-lg border border-amber-200 bg-amber-50 text-amber-800 text-xs font-semibold hover:bg-amber-100 inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <DatabaseBackup className="w-3.5 h-3.5" />
+                  <span>Khôi phục từ Firebase cũ</span>
+                </button>
+              )}
             </div>
           </div>
         ) : (

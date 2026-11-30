@@ -459,7 +459,7 @@ export default function App() {
               console.error(e);
             }
           }
-          if (data.customProducts) {
+          if (Array.isArray(data.customProducts)) {
             setCustomProducts(data.customProducts);
             try {
               localStorage.setItem('kdt89_custom_products', JSON.stringify(data.customProducts));

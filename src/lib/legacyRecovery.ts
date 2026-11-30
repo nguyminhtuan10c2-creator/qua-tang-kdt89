@@ -353,7 +353,13 @@ function sanitizeSiteSettingsForCurrentRules(
     patch.hiddenComboIds = legacySettings.hiddenComboIds.slice(0, 100);
   }
   if (Array.isArray(legacySettings.customProducts)) {
-    patch.customProducts = legacySettings.customProducts.slice(0, 200);
+    patch.customProducts = legacySettings.customProducts.slice(0, 200).map((cp) => ({
+      ...cp,
+      imageUrl:
+        cp?.imageUrl && typeof cp.imageUrl === 'string' && cp.imageUrl.startsWith('data:')
+          ? ''
+          : cp?.imageUrl || '',
+    }));
   }
   if (Array.isArray(legacySettings.deletedProductIds)) {
     patch.deletedProductIds = legacySettings.deletedProductIds.slice(0, 300);
@@ -501,9 +507,25 @@ export async function importLegacyDataIntoCurrentProject(params: {
     errors: [],
   };
 
-  // 1. Import images to custom_images
-  if (importImages) {
-    const entries = Object.entries(scan.images);
+  // 1. Import images to custom_images (including any inline data URLs inside legacy customProducts)
+  const combinedImages: Record<string, string> = { ...scan.images };
+  if (Array.isArray(scan.settings?.customProducts)) {
+    for (const cp of scan.settings.customProducts) {
+      if (
+        cp?.id &&
+        typeof cp.imageUrl === 'string' &&
+        cp.imageUrl.startsWith('data:image') &&
+        !combinedImages[cp.id]
+      ) {
+        combinedImages[cp.id] = cp.imageUrl;
+      }
+    }
+  }
+
+  if (importImages || importSettings) {
+    const entries = Object.entries(combinedImages).filter(([id]) =>
+      importImages ? true : Boolean(scan.settings?.customProducts?.some((cp) => cp.id === id))
+    );
     for (let i = 0; i < entries.length; i++) {
       const [id, rawUrl] = entries[i];
       onProgress?.({

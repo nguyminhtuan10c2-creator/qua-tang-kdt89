@@ -67,6 +67,12 @@ import {
 } from '../lib/googleSheets';
 import { resolveVouchers } from '../data/vouchers';
 import { DEFAULT_HERO_SLIDES } from '../data/heroSlides';
+import {
+  BrowserSyncResult,
+  inspectBrowserLocalProductDiff,
+  stripInlineDataUrlFromProduct,
+  syncBrowserProductsToFirestore,
+} from '../lib/browserProductSync';
 
 const NAV_ITEMS: Array<{ id: AdminTabId; label: string; icon: React.ComponentType<any> }> = [
   { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -101,7 +107,12 @@ export default function AdminApp() {
   const [inventoryMap, setInventoryMap] = useState<Record<string, InventoryRecord>>({});
   const [inventoryLoaded, setInventoryLoaded] = useState(false);
   const [inventoryLogs, setInventoryLogs] = useState<InventoryLogRecord[]>([]);
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const [imagesLoaded, setImagesLoaded] = useState(false);
+  const [isSyncingBrowserProducts, setIsSyncingBrowserProducts] = useState(false);
+  const [browserSyncReport, setBrowserSyncReport] = useState<BrowserSyncResult | null>(null);
   const hasSeededInventoryRef = useRef(false);
+  const hasAutoSyncedBrowserRef = useRef(false);
 
   // Sub-modals inside /admin
   const [isProductFormOpen, setIsProductFormOpen] = useState(false);
@@ -172,13 +183,23 @@ export default function AdminApp() {
     const unsubSettings = subscribeToSiteSettings(
       (data) => {
         if (data) setRawSettings(data);
+        setSettingsLoaded(true);
       },
-      (err) => console.warn('Admin settings sync error:', err)
+      (err) => {
+        console.warn('Admin settings sync error:', err);
+        setSettingsLoaded(true);
+      }
     );
 
     const unsubImages = subscribeToCustomImages(
-      (imgs) => setCustomImages(imgs),
-      (err) => console.warn('Admin custom images sync error:', err)
+      (imgs) => {
+        setCustomImages(imgs);
+        setImagesLoaded(true);
+      },
+      (err) => {
+        console.warn('Admin custom images sync error:', err);
+        setImagesLoaded(true);
+      }
     );
 
     setOrdersLoading(true);
@@ -333,6 +354,63 @@ export default function AdminApp() {
     );
   }, [isAuthorizedAdmin, inventoryLoaded, baseResolvedProducts, inventoryMap]);
 
+  const unsyncedBrowserDiff = useMemo(
+    () => inspectBrowserLocalProductDiff(rawSettings, customImages),
+    [rawSettings, customImages]
+  );
+
+  const runBrowserProductSync = async (silentIfEmpty = false) => {
+    if (isSyncingBrowserProducts) return;
+    const currentDiff = inspectBrowserLocalProductDiff(rawSettingsRef.current, customImages);
+    const hasWork =
+      currentDiff.missingCustomProducts.length > 0 ||
+      Object.keys(currentDiff.missingEditedProducts).length > 0 ||
+      currentDiff.inlineBloatCustomIds.length > 0;
+    if (!hasWork) {
+      if (!silentIfEmpty) {
+        setBrowserSyncReport({
+          syncedCustomCount: 0,
+          syncedEditedCount: 0,
+          syncedImageCount: 0,
+          syncedProductNames: [],
+        });
+      }
+      return;
+    }
+    setIsSyncingBrowserProducts(true);
+    try {
+      const res = await syncBrowserProductsToFirestore({
+        firestoreSettings: rawSettingsRef.current,
+        firestoreCustomImages: customImages,
+        inventoryMap,
+        persistSettings,
+      });
+      if (res.syncedCustomCount > 0 || res.syncedEditedCount > 0) {
+        setBrowserSyncReport(res);
+      }
+    } catch (err) {
+      console.warn('Browser product sync warning:', err);
+    } finally {
+      setIsSyncingBrowserProducts(false);
+    }
+  };
+
+  // Automatically recover any browser-cached custom products/edits not yet written to Firestore
+  useEffect(() => {
+    if (
+      !isAuthorizedAdmin ||
+      !settingsLoaded ||
+      !imagesLoaded ||
+      !inventoryLoaded ||
+      hasAutoSyncedBrowserRef.current
+    ) {
+      return;
+    }
+    hasAutoSyncedBrowserRef.current = true;
+    void runBrowserProductSync(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAuthorizedAdmin, settingsLoaded, imagesLoaded, inventoryLoaded]);
+
   const resolvedProducts = useMemo(
     () =>
       baseResolvedProducts.map((p) => {
@@ -393,14 +471,18 @@ export default function AdminApp() {
       await saveCustomImageToFirestore(updatedProduct.id, updatedProduct.imageUrl);
     }
 
+    // Never store large base64 data:image strings inside settings/site (1MB document limit)
+    const sanitizedProduct = stripInlineDataUrlFromProduct(updatedProduct);
+    const cleanedExistingCustom = customProducts.map(stripInlineDataUrlFromProduct);
+
     if (productFormMode === 'add') {
-      const nextCustom = [updatedProduct, ...customProducts];
+      const nextCustom = [sanitizedProduct, ...cleanedExistingCustom];
       await persistSettings({ customProducts: nextCustom });
     } else {
-      const isCustom = customProducts.some((p) => p.id === updatedProduct.id);
+      const isCustom = cleanedExistingCustom.some((p) => p.id === sanitizedProduct.id);
       if (isCustom) {
-        const nextCustom = customProducts.map((p) =>
-          p.id === updatedProduct.id ? updatedProduct : p
+        const nextCustom = cleanedExistingCustom.map((p) =>
+          p.id === sanitizedProduct.id ? sanitizedProduct : p
         );
         await persistSettings({ customProducts: nextCustom });
       } else {
@@ -714,6 +796,12 @@ export default function AdminApp() {
               products={resolvedProducts}
               categories={allCategories}
               deletedCategoryIds={deletedCategoryIds}
+              unsyncedBrowserCount={unsyncedBrowserDiff.missingCustomProducts.length}
+              isSyncingBrowser={isSyncingBrowserProducts}
+              browserSyncReport={browserSyncReport}
+              onSyncBrowserProducts={() => void runBrowserProductSync(false)}
+              onDismissBrowserSyncReport={() => setBrowserSyncReport(null)}
+              onOpenLegacyRecovery={() => setIsLegacyRecoveryOpen(true)}
               onAddProduct={() => {
                 setProductFormMode('add');
                 setProductFormTarget(null);
@@ -721,7 +809,11 @@ export default function AdminApp() {
               }}
               onEditProduct={(prod) => {
                 setProductFormMode('edit');
-                setProductFormTarget(prod);
+                setProductFormTarget({
+                  ...prod,
+                  imageUrl:
+                    (prod as ResolvedAdminProduct).resolvedImageUrl || prod.imageUrl || '',
+                });
                 setIsProductFormOpen(true);
               }}
               onEditPrice={(prod) => {

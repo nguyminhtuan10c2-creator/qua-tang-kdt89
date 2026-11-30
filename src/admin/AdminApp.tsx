@@ -875,7 +875,14 @@ export default function AdminApp() {
               categories={allCategories.filter((c) => !deletedCategoryIds.includes(c.id))}
               rawSiteSettings={rawSettings}
               customImageKeys={Object.keys(customImages)}
-              onCommitImportPatch={persistSettings}
+              onCommitImportPatch={async (patch) => {
+                await persistSettings(patch);
+                if (Array.isArray(patch.customProducts) && patch.customProducts.length > 0) {
+                  await seedInitialInventoryIfMissing(patch.customProducts, inventoryMap).catch(
+                    (err) => console.warn('Seed imported inventory warning:', err)
+                  );
+                }
+              }}
             />
           )}
 
@@ -1048,6 +1055,7 @@ export default function AdminApp() {
           flashSaleEndTime,
           flashSaleScheduleMode,
           flashSaleDailySlots,
+          flashSaleScheduledCampaigns,
           flashSalePrices,
           flashSalePricesEnabled,
           livestreamActive,
@@ -1075,6 +1083,7 @@ export default function AdminApp() {
               flashSaleEndTime,
               flashSaleScheduleMode,
               flashSaleDailySlots,
+              flashSaleScheduledCampaigns,
               flashSalePrices,
               flashSalePricesEnabled,
               livestreamActive,

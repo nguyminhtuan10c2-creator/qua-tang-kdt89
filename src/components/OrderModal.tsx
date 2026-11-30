@@ -46,6 +46,7 @@ import {
   ShippingEstimateResult,
   resolveShippingConfig,
 } from '../lib/shipping';
+import { normalizePriceStringVnd } from '../lib/priceFormat';
 
 interface OrderModalProps {
   isOpen: boolean;
@@ -132,7 +133,9 @@ export const OrderModal: React.FC<OrderModalProps> = ({
     }
 
     if (singleProduct) {
-      const price = customPrices[singleProduct.id]?.programPrice || singleProduct.programPrice;
+      const price = normalizePriceStringVnd(
+        customPrices[singleProduct.id]?.programPrice || singleProduct.programPrice
+      );
       const img = customImages[singleProduct.id] || singleProduct.imageUrl;
       return [
         {
@@ -148,7 +151,9 @@ export const OrderModal: React.FC<OrderModalProps> = ({
 
     if (selectedProducts.length > 0) {
       return selectedProducts.map((p) => {
-        const price = customPrices[p.id]?.programPrice || p.programPrice;
+        const price = normalizePriceStringVnd(
+          customPrices[p.id]?.programPrice || p.programPrice
+        );
         const img = customImages[p.id] || p.imageUrl;
         return {
           id: p.id,
@@ -440,7 +445,10 @@ export const OrderModal: React.FC<OrderModalProps> = ({
         status: 'Mới',
       };
 
-      const { orderId, stockDeductions, createdAt } = await submitOrderAndDeductInventory(payload);
+      const { orderId, stockDeductions, createdAt } = await submitOrderAndDeductInventory(
+        payload,
+        stockLimitMap
+      );
 
       if (selectedVoucher) {
         await recordVoucherRedemption(
@@ -629,7 +637,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                           <span>Số lượng: x{item.quantity}</span>
                           {deductInfo && (
                             <span className="text-emerald-700 font-semibold tabular-nums">
-                              · Tự động trừ kho -{deductInfo.deducted} (Còn {deductInfo.afterStock})
+                              · Đã trừ -{deductInfo.deducted} sp (Kho hiện còn {deductInfo.afterStock} sp)
                             </span>
                           )}
                         </div>
@@ -797,7 +805,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                                       : 'text-emerald-700'
                                   }`}
                                 >
-                                  {isOutOfStock ? '· Hết hàng' : `· Kho còn ${maxStock}`}
+                                  {isOutOfStock ? '· Tạm hết hàng' : `· Kho còn ${maxStock} sp`}
                                 </span>
                               )}
                               {isZero && !isOutOfStock && (

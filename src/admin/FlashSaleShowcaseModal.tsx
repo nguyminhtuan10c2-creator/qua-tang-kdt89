@@ -16,6 +16,7 @@ import {
   Radio,
   Clock,
   Copy,
+  Calendar,
 } from 'lucide-react';
 import {
   CategoryItem,
@@ -23,10 +24,15 @@ import {
   ProductItem,
 } from '../data/products';
 import type { ResolvedAdminProduct } from '../lib/productImportExport';
-import type { FlashSaleTimeSlot, SiteDecorSettings } from '../lib/firebase';
+import type {
+  FlashSaleScheduledCampaign,
+  FlashSaleTimeSlot,
+  SiteDecorSettings,
+} from '../lib/firebase';
 import {
   DEFAULT_FLASH_SALE_SLOTS,
   addHoursToTimeHm,
+  evaluateScheduledCampaign,
   getFlashSaleWindowStatus,
   parseLivestreamEndMs,
   parseTimeHmToMinutes,
@@ -41,6 +47,8 @@ import {
   normalizeSectionTheme,
 } from '../lib/sectionTheme';
 import { SectionThemeBackdrop } from '../components/SectionThemeBackdrop';
+import { VndPriceInput } from '../components/VndPriceInput';
+import { normalizePriceStringVnd } from '../lib/priceFormat';
 
 export type ShowcaseModalTab = 'flash_sale' | 'livestream';
 
@@ -61,8 +69,9 @@ interface FlashSaleShowcaseModalProps {
     showFlagshipDeals: boolean;
     flagshipProductIds: string[];
     flashSaleEndTime: string;
-    flashSaleScheduleMode: 'daily_slots' | 'single_end' | 'always_today';
+    flashSaleScheduleMode: 'scheduled_only' | 'daily_slots' | 'single_end' | 'always_today';
     flashSaleDailySlots: FlashSaleTimeSlot[];
+    flashSaleScheduledCampaigns: FlashSaleScheduledCampaign[];
     flashSalePrices: Record<string, string>;
     flashSalePricesEnabled: boolean;
     // Livestream-only Showcase
@@ -122,11 +131,13 @@ export const FlashSaleShowcaseModal: React.FC<FlashSaleShowcaseModalProps> = ({
   const [showSection, setShowSection] = useState(true);
   const [flashSaleEndTime, setFlashSaleEndTime] = useState('');
   const [flashSaleScheduleMode, setFlashSaleScheduleMode] = useState<
-    'daily_slots' | 'single_end' | 'always_today'
+    'scheduled_only' | 'daily_slots' | 'single_end' | 'always_today'
   >('always_today');
   const [flashSaleDailySlots, setFlashSaleDailySlots] = useState<FlashSaleTimeSlot[]>(
     DEFAULT_FLASH_SALE_SLOTS
   );
+  const [scheduledCampaigns, setScheduledCampaigns] = useState<FlashSaleScheduledCampaign[]>([]);
+  const [editingCampaignId, setEditingCampaignId] = useState<string | null>(null);
   const [flashSalePricesEnabled, setFlashSalePricesEnabled] = useState(true);
   const [flashSalePricesMap, setFlashSalePricesMap] = useState<Record<string, string>>({});
   const [selectedFlashIds, setSelectedFlashIds] = useState<string[]>([]);
@@ -203,7 +214,18 @@ export const FlashSaleShowcaseModal: React.FC<FlashSaleShowcaseModalProps> = ({
         return st !== null && en !== null && en > st;
       });
       const explicitScheduleMode = decorSettings?.flashSaleScheduleMode;
-      const resolvedScheduleMode: 'daily_slots' | 'single_end' | 'always_today' =
+      const savedScheduled = Array.isArray(decorSettings?.flashSaleScheduledCampaigns)
+        ? decorSettings.flashSaleScheduledCampaigns.map((c) => ({
+            ...c,
+            productIds: Array.isArray(c.productIds) ? c.productIds : [],
+            prices: c.prices || {},
+          }))
+        : [];
+      setScheduledCampaigns(savedScheduled);
+      setEditingCampaignId(null);
+
+      const resolvedScheduleMode: 'scheduled_only' | 'daily_slots' | 'single_end' | 'always_today' =
+        explicitScheduleMode === 'scheduled_only' ||
         explicitScheduleMode === 'daily_slots' ||
         explicitScheduleMode === 'single_end' ||
         explicitScheduleMode === 'always_today'
@@ -261,8 +283,38 @@ export const FlashSaleShowcaseModal: React.FC<FlashSaleShowcaseModalProps> = ({
   }, [isOpen, initialTab, customTexts, decorSettings, activeProducts, resolveDefaultIds]);
 
   const isLiveTab = activeTab === 'livestream';
-  const currentSelectedIds = isLiveTab ? selectedLiveIds : selectedFlashIds;
-  const setCurrentSelectedIds = isLiveTab ? setSelectedLiveIds : setSelectedFlashIds;
+  const editingCampaign = useMemo(
+    () =>
+      !isLiveTab && editingCampaignId
+        ? scheduledCampaigns.find((c) => c.id === editingCampaignId) || null
+        : null,
+    [isLiveTab, editingCampaignId, scheduledCampaigns]
+  );
+
+  const currentSelectedIds = isLiveTab
+    ? selectedLiveIds
+    : editingCampaign
+    ? editingCampaign.productIds
+    : selectedFlashIds;
+
+  const setCurrentSelectedIds = (updater: React.SetStateAction<string[]>) => {
+    if (isLiveTab) {
+      setSelectedLiveIds(updater);
+      return;
+    }
+    if (editingCampaign) {
+      setScheduledCampaigns((prev) =>
+        prev.map((c) => {
+          if (c.id !== editingCampaign.id) return c;
+          const nextIds =
+            typeof updater === 'function' ? updater(c.productIds) : updater;
+          return { ...c, productIds: nextIds };
+        })
+      );
+      return;
+    }
+    setSelectedFlashIds(updater);
+  };
 
   const selectedProducts = useMemo(() => {
     return currentSelectedIds
@@ -364,6 +416,7 @@ export const FlashSaleShowcaseModal: React.FC<FlashSaleShowcaseModalProps> = ({
       flashSaleScheduleMode,
       flashSaleDailySlots,
       flashSaleEndTime,
+      flashSaleScheduledCampaigns: scheduledCampaigns,
     },
     []
   );
@@ -374,6 +427,53 @@ export const FlashSaleShowcaseModal: React.FC<FlashSaleShowcaseModalProps> = ({
   const isLiveEndExpired = parsedLiveEndMs !== null && Date.now() > parsedLiveEndMs;
   const isLiveWindowRunning = livestreamActive && !isLiveEndExpired;
 
+  const handleCreateScheduledCampaign = (scheduleType: 'datetime_range' | 'daily_slot') => {
+    const basePrices: Record<string, string> = {};
+    for (const pid of selectedFlashIds) {
+      const val = normalizePriceStringVnd(flashSalePricesMap[pid]);
+      if (val) basePrices[pid] = val;
+    }
+    const newId = `fs-camp-${Date.now()}`;
+    const count = scheduledCampaigns.length + 1;
+    const nextCampaign: FlashSaleScheduledCampaign =
+      scheduleType === 'datetime_range'
+        ? {
+            id: newId,
+            title: `Lịch Flash Sale #${count}`,
+            enabled: true,
+            scheduleType: 'datetime_range',
+            startDateTime: formatLocalDatetimeOffset(1),
+            endDateTime: formatLocalDatetimeOffset(3),
+            productIds: [...selectedFlashIds],
+            prices: basePrices,
+          }
+        : {
+            id: newId,
+            title: `Khung ngày #${count} (19:00-21:00)`,
+            enabled: true,
+            scheduleType: 'daily_slot',
+            dailyStartTime: '19:00',
+            dailyEndTime: '21:00',
+            productIds: [...selectedFlashIds],
+            prices: basePrices,
+          };
+    setScheduledCampaigns((prev) => [nextCampaign, ...prev]);
+    setEditingCampaignId(newId);
+  };
+
+  const handleDuplicateScheduledCampaign = (campaign: FlashSaleScheduledCampaign) => {
+    const newId = `fs-camp-${Date.now()}`;
+    const copy: FlashSaleScheduledCampaign = {
+      ...campaign,
+      id: newId,
+      title: `${campaign.title} (Bản sao)`,
+      productIds: [...(campaign.productIds || [])],
+      prices: { ...(campaign.prices || {}) },
+    };
+    setScheduledCampaigns((prev) => [copy, ...prev]);
+    setEditingCampaignId(newId);
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSaving(true);
@@ -381,11 +481,21 @@ export const FlashSaleShowcaseModal: React.FC<FlashSaleShowcaseModalProps> = ({
       const cleanPriceRecord = (src: Record<string, string>) => {
         const out: Record<string, string> = {};
         for (const [pid, val] of Object.entries(src)) {
-          const trimmed = (val || '').trim();
-          if (trimmed) out[pid] = trimmed;
+          const normalized = normalizePriceStringVnd(val);
+          if (normalized) out[pid] = normalized;
         }
         return out;
       };
+
+      const cleanedCampaigns: FlashSaleScheduledCampaign[] = scheduledCampaigns.map((c) => ({
+        ...c,
+        title: (c.title || '').trim() || 'Lịch Flash Sale cài trước',
+        enabled: c.enabled !== false,
+        productIds: Array.isArray(c.productIds) ? c.productIds : [],
+        prices: cleanPriceRecord(c.prices || {}),
+        ...(c.badge?.trim() ? { badge: c.badge.trim() } : {}),
+        ...(c.hint?.trim() ? { hint: c.hint.trim() } : {}),
+      }));
 
       await onSaveShowcase({
         flagshipBadge: badgeText.trim() || DEFAULT_FLASH_BADGE,
@@ -403,6 +513,7 @@ export const FlashSaleShowcaseModal: React.FC<FlashSaleShowcaseModalProps> = ({
             endTime: s.endTime.trim(),
             enabled: s.enabled !== false,
           })),
+        flashSaleScheduledCampaigns: cleanedCampaigns,
         flashSalePrices: cleanPriceRecord(flashSalePricesMap),
         flashSalePricesEnabled,
         livestreamActive,
@@ -854,23 +965,310 @@ export const FlashSaleShowcaseModal: React.FC<FlashSaleShowcaseModalProps> = ({
                       {!showSection || !flashSalePricesEnabled
                         ? 'ĐANG TẮT (Đã tắt thủ công)'
                         : isFlashWindowRunning
-                        ? flashWindowStatus.activeSlotLabel
+                        ? flashWindowStatus.activeCampaignTitle
+                          ? `ĐANG CHẠY LỊCH "${flashWindowStatus.activeCampaignTitle}" (${flashWindowStatus.activeSlotLabel || ''})`
+                          : flashWindowStatus.activeSlotLabel
                           ? `ĐANG BẬT · Khung ${flashWindowStatus.activeSlotLabel}`
                           : 'ĐANG BẬT'
                         : flashWindowStatus.nextSlotLabel
-                        ? `ĐANG TẮT (Hết giờ) · Mở lại lúc ${flashWindowStatus.nextSlotLabel}`
-                        : 'ĐANG TẮT (Đã hết giờ)'}
+                        ? `ĐANG TẮT · Sắp chạy: ${
+                            flashWindowStatus.upcomingCampaignTitle
+                              ? `"${flashWindowStatus.upcomingCampaignTitle}" · `
+                              : ''
+                          }${flashWindowStatus.nextSlotLabel}`
+                        : 'ĐANG TẮT (Chờ đến giờ cài trước)'}
                     </span>
                   </div>
 
-                  {/* 3-mode Schedule Selector */}
+                  {/* Pre-Scheduled Flash Sale Campaigns Queue */}
+                  <div className="bg-white border-2 border-amber-300/80 rounded-xl p-3.5 space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
+                          <Calendar className="w-4 h-4 text-amber-600 shrink-0" />
+                          <span>
+                            Danh sách Flash Sale cài trước theo thời gian ({scheduledCampaigns.length})
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-600 mt-0.5">
+                          Lên sẵn danh sách sản phẩm &amp; giá Flash Sale cho từng khung giờ/ngày. Khi tới giờ, web tự động chạy đúng lịch đó (hết giờ tự về giá thường).
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleCreateScheduledCampaign('datetime_range')}
+                          className="px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer shadow-2xs"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>+ Lịch theo ngày giờ</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleCreateScheduledCampaign('daily_slot')}
+                          className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>+ Khung giờ hàng ngày</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {scheduledCampaigns.length === 0 ? (
+                      <div className="py-3 px-3 rounded-lg bg-amber-50/60 border border-dashed border-amber-300 text-[11px] text-amber-900 text-center">
+                        Chưa có lịch cài trước nào. Bấm <strong>&quot;+ Lịch theo ngày giờ&quot;</strong> hoặc <strong>&quot;+ Khung giờ hàng ngày&quot;</strong> để lưu sẵn danh sách sản phẩm &amp; giá tự động chạy!
+                      </div>
+                    ) : (
+                      <div className="space-y-2.5 max-h-[300px] overflow-y-auto pr-1">
+                        {scheduledCampaigns.map((camp) => {
+                          const evalRes = evaluateScheduledCampaign(camp);
+                          const isEditingThis = editingCampaignId === camp.id;
+                          const pricedCount = Object.values(camp.prices || {}).filter((v) =>
+                            Boolean((v || '').trim())
+                          ).length;
+
+                          return (
+                            <div
+                              key={camp.id}
+                              className={`p-3 rounded-xl border transition-all space-y-2.5 ${
+                                isEditingThis
+                                  ? 'bg-amber-50 border-amber-500 ring-2 ring-amber-400/30'
+                                  : evalRes.status === 'active'
+                                  ? 'bg-emerald-50/50 border-emerald-300'
+                                  : 'bg-slate-50 border-slate-200'
+                              }`}
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center gap-2 flex-1 min-w-[180px]">
+                                  <input
+                                    type="checkbox"
+                                    checked={camp.enabled !== false}
+                                    onChange={(e) =>
+                                      setScheduledCampaigns((prev) =>
+                                        prev.map((item) =>
+                                          item.id === camp.id
+                                            ? { ...item, enabled: e.target.checked }
+                                            : item
+                                        )
+                                      )
+                                    }
+                                    title="Bật / Tắt lịch này"
+                                    className="w-4 h-4 accent-amber-600 shrink-0 cursor-pointer"
+                                  />
+                                  <input
+                                    type="text"
+                                    value={camp.title}
+                                    onChange={(e) =>
+                                      setScheduledCampaigns((prev) =>
+                                        prev.map((item) =>
+                                          item.id === camp.id
+                                            ? { ...item, title: e.target.value }
+                                            : item
+                                        )
+                                      )
+                                    }
+                                    placeholder="Tên lịch Flash Sale (vd: Sale cuối tuần)"
+                                    className="flex-1 min-w-0 px-2.5 py-1 text-xs font-bold rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-amber-500/20"
+                                  />
+                                  <span
+                                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                                      evalRes.status === 'active'
+                                        ? 'bg-emerald-600 text-white'
+                                        : evalRes.status === 'upcoming'
+                                        ? 'bg-amber-200 text-amber-950'
+                                        : evalRes.status === 'disabled'
+                                        ? 'bg-slate-200 text-slate-600'
+                                        : evalRes.status === 'ended'
+                                        ? 'bg-slate-300 text-slate-700'
+                                        : 'bg-rose-100 text-rose-700'
+                                    }`}
+                                  >
+                                    {evalRes.status === 'active'
+                                      ? 'ĐANG CHẠY'
+                                      : evalRes.status === 'upcoming'
+                                      ? 'SẮP TỚI'
+                                      : evalRes.status === 'disabled'
+                                      ? 'TẠM TẮT'
+                                      : evalRes.status === 'ended'
+                                      ? 'ĐÃ QUA'
+                                      : 'CHƯA ĐỦ GIỜ'}
+                                  </span>
+                                </div>
+
+                                <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+                                  <span className="text-[11px] font-mono font-semibold text-slate-600 bg-white px-2 py-1 rounded border border-slate-200 tabular-nums">
+                                    {camp.productIds.length} SP · {pricedCount} giá
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setEditingCampaignId(isEditingThis ? null : camp.id)
+                                    }
+                                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-colors ${
+                                      isEditingThis
+                                        ? 'bg-slate-900 text-white'
+                                        : 'bg-amber-500 hover:bg-amber-600 text-slate-950'
+                                    }`}
+                                  >
+                                    {isEditingThis
+                                      ? '✓ Đang chọn SP & Giá dưới'
+                                      : 'Sửa SP & Giá lịch này'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDuplicateScheduledCampaign(camp)}
+                                    title="Nhân bản lịch này"
+                                    className="p-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-slate-600 cursor-pointer"
+                                  >
+                                    <Copy className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (editingCampaignId === camp.id) {
+                                        setEditingCampaignId(null);
+                                      }
+                                      setScheduledCampaigns((prev) =>
+                                        prev.filter((item) => item.id !== camp.id)
+                                      );
+                                    }}
+                                    title="Xóa lịch này"
+                                    className="p-1.5 rounded-lg bg-white border border-rose-200 hover:bg-rose-50 text-rose-600 cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-2 text-xs">
+                                <select
+                                  value={camp.scheduleType}
+                                  onChange={(e) => {
+                                    const nextType = e.target.value as
+                                      | 'datetime_range'
+                                      | 'daily_slot';
+                                    setScheduledCampaigns((prev) =>
+                                      prev.map((item) =>
+                                        item.id === camp.id
+                                          ? {
+                                              ...item,
+                                              scheduleType: nextType,
+                                              startDateTime:
+                                                item.startDateTime || formatLocalDatetimeOffset(1),
+                                              endDateTime:
+                                                item.endDateTime || formatLocalDatetimeOffset(3),
+                                              dailyStartTime: item.dailyStartTime || '19:00',
+                                              dailyEndTime: item.dailyEndTime || '21:00',
+                                            }
+                                          : item
+                                      )
+                                    );
+                                  }}
+                                  className="px-2 py-1 rounded-lg border border-slate-300 bg-white text-[11px] font-semibold"
+                                >
+                                  <option value="datetime_range">Ngày giờ cụ thể</option>
+                                  <option value="daily_slot">Khung giờ mỗi ngày</option>
+                                </select>
+
+                                {camp.scheduleType === 'datetime_range' ? (
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="text-[11px] text-slate-500">Từ:</span>
+                                    <input
+                                      type="datetime-local"
+                                      value={camp.startDateTime || ''}
+                                      onChange={(e) =>
+                                        setScheduledCampaigns((prev) =>
+                                          prev.map((item) =>
+                                            item.id === camp.id
+                                              ? { ...item, startDateTime: e.target.value }
+                                              : item
+                                          )
+                                        )
+                                      }
+                                      className="px-2 py-1 text-[11px] rounded-md border border-slate-300 bg-white font-mono"
+                                    />
+                                    <span className="text-[11px] text-slate-500">Đến:</span>
+                                    <input
+                                      type="datetime-local"
+                                      value={camp.endDateTime || ''}
+                                      onChange={(e) =>
+                                        setScheduledCampaigns((prev) =>
+                                          prev.map((item) =>
+                                            item.id === camp.id
+                                              ? { ...item, endDateTime: e.target.value }
+                                              : item
+                                          )
+                                        )
+                                      }
+                                      className="px-2 py-1 text-[11px] rounded-md border border-slate-300 bg-white font-mono"
+                                    />
+                                  </div>
+                                ) : (
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="text-[11px] text-slate-500">Mỗi ngày:</span>
+                                    <input
+                                      type="time"
+                                      value={camp.dailyStartTime || '19:00'}
+                                      onChange={(e) =>
+                                        setScheduledCampaigns((prev) =>
+                                          prev.map((item) =>
+                                            item.id === camp.id
+                                              ? { ...item, dailyStartTime: e.target.value }
+                                              : item
+                                          )
+                                        )
+                                      }
+                                      className="px-2 py-1 text-[11px] rounded-md border border-slate-300 bg-white font-mono"
+                                    />
+                                    <span className="text-slate-400">→</span>
+                                    <input
+                                      type="time"
+                                      value={camp.dailyEndTime || '21:00'}
+                                      onChange={(e) =>
+                                        setScheduledCampaigns((prev) =>
+                                          prev.map((item) =>
+                                            item.id === camp.id
+                                              ? { ...item, dailyEndTime: e.target.value }
+                                              : item
+                                          )
+                                        )
+                                      }
+                                      className="px-2 py-1 text-[11px] rounded-md border border-slate-300 bg-white font-mono"
+                                    />
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 4-mode Fallback Schedule Selector */}
                   <div className="space-y-2.5">
                     <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
                       <Clock className="w-3.5 h-3.5 text-amber-600" />
-                      <span>Chế độ hẹn giờ Flash Sale (tự bật/tắt đúng khung giờ):</span>
+                      <span>Khi không trùng lịch cài trước ở trên, chạy theo chế độ mặc định:</span>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setFlashSaleScheduleMode('scheduled_only')}
+                        className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                          flashSaleScheduleMode === 'scheduled_only'
+                            ? 'bg-amber-50 border-amber-400 text-amber-950 shadow-2xs'
+                            : 'bg-white border-slate-200 text-slate-700 hover:border-slate-300'
+                        }`}
+                      >
+                        <div className="text-xs font-bold">Chỉ chạy lịch cài trước</div>
+                        <div className="text-[11px] text-slate-500 mt-0.5">
+                          Ngoài lịch cài trước sẽ tắt Flash Sale &amp; về giá thường
+                        </div>
+                      </button>
+
                       <button
                         type="button"
                         onClick={() => {
@@ -1259,6 +1657,48 @@ export const FlashSaleShowcaseModal: React.FC<FlashSaleShowcaseModalProps> = ({
             );
           })()}
 
+          {/* Context banner when editing a Pre-Scheduled Campaign */}
+          {!isLiveTab && editingCampaign && (
+            <div className="p-3 rounded-xl bg-amber-100/90 border-2 border-amber-400 flex flex-wrap items-center justify-between gap-2">
+              <div className="text-xs text-amber-950 font-bold flex items-center gap-2">
+                <Calendar className="w-4 h-4 text-amber-700 shrink-0" />
+                <span>
+                  Đang chỉnh sản phẩm &amp; giá riêng cho lịch:{' '}
+                  <strong className="underline">{editingCampaign.title || 'Chưa đặt tên'}</strong>
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const copyPrices: Record<string, string> = {};
+                    for (const pid of selectedFlashIds) {
+                      const val = normalizePriceStringVnd(flashSalePricesMap[pid]);
+                      if (val) copyPrices[pid] = val;
+                    }
+                    setScheduledCampaigns((prev) =>
+                      prev.map((c) =>
+                        c.id === editingCampaign.id
+                          ? { ...c, productIds: [...selectedFlashIds], prices: copyPrices }
+                          : c
+                      )
+                    );
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-white border border-amber-300 hover:bg-amber-50 text-[11px] font-semibold text-amber-900 cursor-pointer"
+                >
+                  Chép SP &amp; giá mặc định
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditingCampaignId(null)}
+                  className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-[11px] font-bold cursor-pointer"
+                >
+                  ← Về danh sách mặc định
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Product Picker & Per-Tier Price Editor */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
             {/* Left: Selected Products for active Tab */}
@@ -1268,12 +1708,14 @@ export const FlashSaleShowcaseModal: React.FC<FlashSaleShowcaseModalProps> = ({
                   <h4 className="text-sm font-bold text-slate-900">
                     {isLiveTab
                       ? `Sản phẩm trong Khu Giá Trên Live (${selectedProducts.length})`
-                      : `Sản phẩm trong Khu Flash Sale (${selectedProducts.length})`}
+                      : editingCampaign
+                      ? `SP trong lịch "${editingCampaign.title}" (${selectedProducts.length})`
+                      : `Sản phẩm Flash Sale mặc định (${selectedProducts.length})`}
                   </h4>
                   <p className="text-[11px] text-slate-500">
                     {isLiveTab
-                      ? 'Nhập Giá Livestream riêng cho từng món (ưu tiên cao nhất khi đang Live).'
-                      : 'Nhập Giá Flash Sale riêng (tự về giá thường khi hết giờ Flash Sale).'}
+                      ? 'Nhập số (tự phân x.xxx.xxxđ) — ưu tiên cao nhất khi đang Live.'
+                      : 'Nhập số (tự phân x.xxx.xxxđ) — tự về giá thường khi hết giờ.'}
                   </p>
                 </div>
 
@@ -1309,7 +1751,7 @@ export const FlashSaleShowcaseModal: React.FC<FlashSaleShowcaseModalProps> = ({
                       </button>
                       <button
                         type="button"
-                        onClick={() => setSelectedFlashIds(resolveDefaultIds)}
+                        onClick={() => setCurrentSelectedIds(resolveDefaultIds)}
                         className="px-2.5 py-1 rounded-md bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 text-[11px] font-semibold cursor-pointer"
                       >
                         Mặc định (6 món)
@@ -1326,13 +1768,50 @@ export const FlashSaleShowcaseModal: React.FC<FlashSaleShowcaseModalProps> = ({
                   </div>
                 ) : (
                   selectedProducts.map((p, idx) => {
-                    const priceMap = isLiveTab ? livestreamPricesMap : flashSalePricesMap;
-                    const setPriceMap = isLiveTab
-                      ? setLivestreamPricesMap
-                      : setFlashSalePricesMap;
+                    const priceMap = isLiveTab
+                      ? livestreamPricesMap
+                      : editingCampaign
+                      ? editingCampaign.prices || {}
+                      : flashSalePricesMap;
+
+                    const setPriceValue = (nextVal: string) => {
+                      if (isLiveTab) {
+                        setLivestreamPricesMap((prev) => {
+                          if (!nextVal) {
+                            const copy = { ...prev };
+                            delete copy[p.id];
+                            return copy;
+                          }
+                          return { ...prev, [p.id]: nextVal };
+                        });
+                      } else if (editingCampaign) {
+                        setScheduledCampaigns((prev) =>
+                          prev.map((c) => {
+                            if (c.id !== editingCampaign.id) return c;
+                            const nextPrices = { ...(c.prices || {}) };
+                            if (!nextVal) delete nextPrices[p.id];
+                            else nextPrices[p.id] = nextVal;
+                            return { ...c, prices: nextPrices };
+                          })
+                        );
+                      } else {
+                        setFlashSalePricesMap((prev) => {
+                          if (!nextVal) {
+                            const copy = { ...prev };
+                            delete copy[p.id];
+                            return copy;
+                          }
+                          return { ...prev, [p.id]: nextVal };
+                        });
+                      }
+                    };
+
                     const inputVal = priceMap[p.id] || '';
                     const hasVal = inputVal.trim().length > 0;
-                    const flashReference = (flashSalePricesMap[p.id] || '').trim();
+                    const flashReference = normalizePriceStringVnd(
+                      (flashSalePricesMap[p.id] || '').trim()
+                    );
+                    const regularPriceDisplay = normalizePriceStringVnd(p.effectiveProgramPrice);
 
                     return (
                       <div key={p.id} className="pt-2.5 first:pt-0 space-y-2">
@@ -1366,7 +1845,7 @@ export const FlashSaleShowcaseModal: React.FC<FlashSaleShowcaseModalProps> = ({
                                 <span>
                                   Sale thường:{' '}
                                   <strong className="text-slate-800 tabular-nums">
-                                    {p.effectiveProgramPrice}
+                                    {regularPriceDisplay}
                                   </strong>
                                 </span>
                                 {isLiveTab && flashReference && (
@@ -1435,19 +1914,13 @@ export const FlashSaleShowcaseModal: React.FC<FlashSaleShowcaseModalProps> = ({
                         {/* Inline Price Input for active tier */}
                         <div className="pl-7 pr-1 flex flex-col sm:flex-row sm:items-center gap-1.5">
                           <div className="relative flex-1">
-                            <input
-                              type="text"
+                            <VndPriceInput
                               value={inputVal}
-                              onChange={(e) =>
-                                setPriceMap((prev) => ({
-                                  ...prev,
-                                  [p.id]: e.target.value,
-                                }))
-                              }
+                              onValueChange={setPriceValue}
                               placeholder={
                                 isLiveTab
-                                  ? `Giá trên Live (trống = giữ ${flashReference || p.effectiveProgramPrice})`
-                                  : `Giá Flash Sale (trống = giữ ${p.effectiveProgramPrice})`
+                                  ? `Giá trên Live (trống = giữ ${flashReference || regularPriceDisplay})`
+                                  : `Giá Flash Sale (trống = giữ ${regularPriceDisplay})`
                               }
                               className={`w-full pl-2.5 pr-7 py-1.5 text-xs font-bold rounded-lg focus:outline-none focus:ring-2 tabular-nums ${
                                 isLiveTab
@@ -1458,13 +1931,7 @@ export const FlashSaleShowcaseModal: React.FC<FlashSaleShowcaseModalProps> = ({
                             {hasVal && (
                               <button
                                 type="button"
-                                onClick={() =>
-                                  setPriceMap((prev) => {
-                                    const next = { ...prev };
-                                    delete next[p.id];
-                                    return next;
-                                  })
-                                }
+                                onClick={() => setPriceValue('')}
                                 title="Xóa giá riêng này"
                                 className="absolute right-1.5 top-1/2 -translate-y-1/2 p-0.5 text-slate-400 hover:text-rose-600 cursor-pointer"
                               >
@@ -1479,7 +1946,7 @@ export const FlashSaleShowcaseModal: React.FC<FlashSaleShowcaseModalProps> = ({
                                   ? isLiveWindowRunning
                                     ? 'text-rose-600'
                                     : 'text-slate-500'
-                                  : isFlashWindowRunning
+                                  : isFlashWindowRunning || editingCampaign
                                   ? 'text-amber-700'
                                   : 'text-slate-500'
                               }`}
@@ -1488,9 +1955,11 @@ export const FlashSaleShowcaseModal: React.FC<FlashSaleShowcaseModalProps> = ({
                                 ? isLiveWindowRunning
                                   ? 'Đang áp dụng giá Live'
                                   : 'Tắt Live → về Flash/Thường'
+                                : editingCampaign
+                                ? `Giá khi lịch "${editingCampaign.title}" chạy`
                                 : isFlashWindowRunning
-                                ? `Đang giảm → hết giờ về ${p.effectiveProgramPrice}`
-                                : `Chưa chạy/hết giờ → hiện ${p.effectiveProgramPrice}`}
+                                ? `Đang giảm → hết giờ về ${regularPriceDisplay}`
+                                : `Chưa chạy/hết giờ → hiện ${regularPriceDisplay}`}
                             </span>
                           )}
                         </div>
@@ -1559,7 +2028,7 @@ export const FlashSaleShowcaseModal: React.FC<FlashSaleShowcaseModalProps> = ({
                           </div>
                           <div className="text-[11px] text-slate-500 flex items-center gap-1.5">
                             <span className="font-medium text-rose-600 tabular-nums">
-                              {p.effectiveProgramPrice}
+                              {normalizePriceStringVnd(p.effectiveProgramPrice)}
                             </span>
                             {p.modelCode && (
                               <span className="font-mono text-slate-400">

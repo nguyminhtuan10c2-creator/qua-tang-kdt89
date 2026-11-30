@@ -284,6 +284,7 @@ export default function App() {
       if (
         prevFlash.isActive !== nextFlash.isActive ||
         prevFlash.isExpired !== nextFlash.isExpired ||
+        prevFlash.activeCampaignId !== nextFlash.activeCampaignId ||
         prevFlash.activeSlotLabel !== nextFlash.activeSlotLabel ||
         prevFlash.nextSlotLabel !== nextFlash.nextSlotLabel ||
         prevLive.isActive !== nextLive.isActive ||
@@ -647,15 +648,25 @@ export default function App() {
     setIsConsultationOpen(true);
   };
 
+  const activeFlashProductIds = useMemo(() => {
+    if (
+      flashWindow.activeProductIds &&
+      flashWindow.activeProductIds.length > 0
+    ) {
+      return flashWindow.activeProductIds;
+    }
+    return decorSettings?.flagshipProductIds;
+  }, [flashWindow.activeProductIds, decorSettings?.flagshipProductIds]);
+
   const flagshipDeals = useMemo(
     () =>
       resolveFlagshipDeals({
         allProducts,
-        configuredIds: decorSettings?.flagshipProductIds,
+        configuredIds: activeFlashProductIds,
         hiddenProductIds,
         includeHidden: false,
       }),
-    [allProducts, decorSettings?.flagshipProductIds, hiddenProductIds]
+    [allProducts, activeFlashProductIds, hiddenProductIds]
   );
 
   const livestreamWindow = useMemo(
@@ -906,6 +917,9 @@ export default function App() {
               customCategories={customCategories}
               customTexts={customTexts}
               decorSettings={decorSettings}
+              flashSaleProductIds={
+                flashWindow.isActive ? flagshipDeals.map((d) => d.id) : []
+              }
               showBudgetFilter={
                 !hiddenSections.includes('budget_filter') &&
                 Boolean(decorSettings?.showBudgetFilter)
@@ -1008,7 +1022,22 @@ export default function App() {
         vouchers={activeVouchers}
         googleSheetWebhookUrl={decorSettings?.googleSheetWebhookUrl}
         shippingConfig={decorSettings?.shippingConfig}
-        onOrderSuccess={() => {
+        onOrderSuccess={(storedOrder) => {
+          if (storedOrder.stockDeductions && storedOrder.stockDeductions.length > 0) {
+            setInventoryMap((prev) => {
+              const next = { ...prev };
+              for (const d of storedOrder.stockDeductions!) {
+                next[d.productId] = {
+                  productId: d.productId,
+                  quantity: Math.max(0, d.afterStock),
+                  updatedAt: storedOrder.createdAt,
+                  lastChangeNote: `Đơn ${storedOrder.id} (-${d.deducted})`,
+                  lastOrderId: storedOrder.id,
+                };
+              }
+              return next;
+            });
+          }
           setSelectedProductIds([]);
           setSelectedVoucherForOrder(null);
         }}

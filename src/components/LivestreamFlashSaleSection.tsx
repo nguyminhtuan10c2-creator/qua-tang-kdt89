@@ -333,10 +333,13 @@ export const LivestreamFlashSaleSection: React.FC<LivestreamFlashSaleSectionProp
   const isFlashExpired =
     flashWindowStatus.mode === 'custom_timer' && flashWindowStatus.isExpired;
   const badgeText =
-    customTexts.flagshipBadge?.trim() || 'Ưu đãi giá kho · Tự về giá thường khi hết giờ';
+    flashWindowStatus.activeCampaignBadge?.trim() ||
+    customTexts.flagshipBadge?.trim() ||
+    'Ưu đãi giá kho · Tự về giá thường khi hết giờ';
   const titleText =
     customTexts.flagshipTitle?.trim() || 'Flash Sale Giá Sốc Hôm Nay';
   const hintText =
+    flashWindowStatus.activeCampaignHint?.trim() ||
     customTexts.flagshipHint?.trim() ||
     'Săn deal giá tốt trong khung giờ Flash Sale · Bấm "Đặt giữ giá 24h" để chốt suất';
 
@@ -384,6 +387,11 @@ export const LivestreamFlashSaleSection: React.FC<LivestreamFlashSaleSectionProp
                     }`}
                   />
                   <span>{badgeText}</span>
+                  {flashWindowStatus.activeCampaignTitle && (
+                    <span className="px-2 py-0.5 rounded-md bg-white/20 border border-white/30 text-[10px] font-extrabold uppercase tracking-wide">
+                      {flashWindowStatus.activeCampaignTitle}
+                    </span>
+                  )}
                   <span
                     aria-hidden="true"
                     className={flashIsLight ? 'text-neutral-400' : 'text-white/50'}

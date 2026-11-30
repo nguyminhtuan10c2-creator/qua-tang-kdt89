@@ -2,6 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { X, Plus, Check, Trash2, Camera, Upload, Sparkles, Tag, ShieldCheck, Box } from 'lucide-react';
 import { ProductItem, CATEGORIES, BUDGET_TIERS, CategoryItem } from '../data/products';
 import { compressImageFile } from '../lib/firebase';
+import { VndPriceInput } from './VndPriceInput';
+import { normalizePriceStringVnd } from '../lib/priceFormat';
 
 interface ProductFormModalProps {
   isOpen: boolean;
@@ -50,8 +52,8 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       setModelCode(initialProduct.modelCode || '');
       setCategory(initialProduct.category || 'air_conditioners');
       setBudgetTier(initialProduct.budgetTier || '>4m');
-      setProgramPrice(initialProduct.programPrice || '');
-      setReferencePrice(initialProduct.referencePrice || '');
+      setProgramPrice(normalizePriceStringVnd(initialProduct.programPrice || ''));
+      setReferencePrice(normalizePriceStringVnd(initialProduct.referencePrice || ''));
       setStockStatus(initialProduct.stockStatus || 'Sẵn kho tại KDT-89');
       setStockCountNumber(initialProduct.stockCountNumber);
       setWarranty(initialProduct.warranty || '[Chính hãng]');
@@ -122,8 +124,8 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       categoryLabel: categoryObj?.name || 'Sản phẩm',
       budgetTier,
       budgetLabel: budgetObj?.range || 'Mọi mức giá',
-      programPrice: programPrice.trim() || '[Liên hệ Sale]',
-      referencePrice: referencePrice.trim() || '[Giá hãng]',
+      programPrice: normalizePriceStringVnd(programPrice) || '[Liên hệ Sale]',
+      referencePrice: normalizePriceStringVnd(referencePrice) || '[Giá hãng]',
       stockStatus: stockStatus.trim() || 'Sẵn kho',
       ...(stockCountNumber !== undefined && !isNaN(Number(stockCountNumber))
         ? { stockCountNumber: Number(stockCountNumber) }
@@ -247,13 +249,12 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
               <label className="block text-xs font-bold text-rose-700 mb-1">
                 Giá chương trình (Màu đỏ, nổi bật):
               </label>
-              <input
-                type="text"
+              <VndPriceInput
                 value={programPrice}
-                onChange={(e) => setProgramPrice(e.target.value)}
-                placeholder="VD: [Giá thợ ~4.850k] hoặc 4.850.000đ"
+                onValueChange={setProgramPrice}
+                placeholder="VD: 4850000 -> tự thành 4.850.000đ"
                 required
-                className="w-full px-3.5 py-2 rounded-xl border border-rose-300 bg-white font-bold text-rose-600 text-sm outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-600"
+                className="w-full px-3.5 py-2 rounded-xl border border-rose-300 bg-white font-bold text-rose-600 text-sm outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-600 tabular-nums"
               />
             </div>
 
@@ -261,13 +262,12 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
               <label className="block text-xs font-bold text-neutral-700 mb-1">
                 Giá niêm yết (Gạch ngang đen):
               </label>
-              <input
-                type="text"
+              <VndPriceInput
                 value={referencePrice}
-                onChange={(e) => setReferencePrice(e.target.value)}
-                placeholder="VD: 6.200.000đ hoặc [Giá hãng]"
+                onValueChange={setReferencePrice}
+                placeholder="VD: 6200000 -> tự thành 6.200.000đ"
                 required
-                className="w-full px-3.5 py-2 rounded-xl border border-neutral-300 bg-white font-semibold text-neutral-800 text-sm outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-600"
+                className="w-full px-3.5 py-2 rounded-xl border border-neutral-300 bg-white font-semibold text-neutral-800 text-sm outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-600 tabular-nums"
               />
             </div>
           </div>

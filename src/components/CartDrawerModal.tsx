@@ -16,6 +16,7 @@ import {
   VoucherItem,
   formatShortVnd,
 } from '../data/vouchers';
+import { normalizePriceStringVnd } from '../lib/priceFormat';
 
 interface CartDrawerModalProps {
   isOpen: boolean;
@@ -163,10 +164,12 @@ export const CartDrawerModal: React.FC<CartDrawerModalProps> = ({
             <>
               {cartProducts.map((product) => {
                 const imgSrc = customImages[product.id] || product.imageUrl;
-                const progPrice =
-                  customPrices[product.id]?.programPrice || product.programPrice;
-                const refPrice =
-                  customPrices[product.id]?.referencePrice || product.referencePrice;
+                const progPrice = normalizePriceStringVnd(
+                  customPrices[product.id]?.programPrice || product.programPrice
+                );
+                const refPrice = normalizePriceStringVnd(
+                  customPrices[product.id]?.referencePrice || product.referencePrice
+                );
 
                 return (
                   <div
@@ -199,6 +202,21 @@ export const CartDrawerModal: React.FC<CartDrawerModalProps> = ({
                           </span>
                         )}
                       </div>
+                      {typeof product.stockCountNumber === 'number' && (
+                        <div
+                          className={`mt-1 text-[11px] font-semibold tabular-nums ${
+                            product.stockCountNumber === 0
+                              ? 'text-rose-600'
+                              : product.stockCountNumber <= 3
+                              ? 'text-amber-700'
+                              : 'text-emerald-700'
+                          }`}
+                        >
+                          {product.stockCountNumber === 0
+                            ? 'Tạm hết hàng (0 sp)'
+                            : `Kho còn ${product.stockCountNumber} sp`}
+                        </div>
+                      )}
                     </div>
 
                     <button

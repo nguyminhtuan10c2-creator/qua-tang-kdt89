@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { X, Tag, Check, RotateCcw, Sparkles, Radio } from 'lucide-react';
 import { PRODUCTS, ProductItem } from '../data/products';
+import { VndPriceInput } from './VndPriceInput';
+import { normalizePriceStringVnd } from '../lib/priceFormat';
 
 export interface CustomPrice {
   programPrice?: string;
@@ -81,10 +83,14 @@ export const ProductPriceModal: React.FC<ProductPriceModalProps> = ({
     lastInitKeyRef.current = initKey;
 
     const existing = customPrices[currentProduct.id];
-    setProgramPriceInput(existing?.programPrice ?? currentProduct.programPrice);
-    setReferencePriceInput(existing?.referencePrice ?? currentProduct.referencePrice);
-    setFlashSalePriceInput(flashSalePrices[currentProduct.id] || '');
-    setLivestreamPriceInput(livestreamPrices[currentProduct.id] || '');
+    setProgramPriceInput(
+      normalizePriceStringVnd(existing?.programPrice ?? currentProduct.programPrice)
+    );
+    setReferencePriceInput(
+      normalizePriceStringVnd(existing?.referencePrice ?? currentProduct.referencePrice)
+    );
+    setFlashSalePriceInput(normalizePriceStringVnd(flashSalePrices[currentProduct.id] || ''));
+    setLivestreamPriceInput(normalizePriceStringVnd(livestreamPrices[currentProduct.id] || ''));
   }, [isOpen, currentProduct, customPrices, flashSalePrices, livestreamPrices]);
 
   useEffect(() => {
@@ -126,11 +132,11 @@ export const ProductPriceModal: React.FC<ProductPriceModalProps> = ({
     setIsSaving(true);
     try {
       const nextPrice: CustomPrice = {
-        programPrice: programPriceInput.trim(),
-        referencePrice: referencePriceInput.trim(),
+        programPrice: normalizePriceStringVnd(programPriceInput),
+        referencePrice: normalizePriceStringVnd(referencePriceInput),
       };
-      const nextFlash = flashSalePriceInput.trim();
-      const nextLive = livestreamPriceInput.trim();
+      const nextFlash = normalizePriceStringVnd(flashSalePriceInput);
+      const nextLive = normalizePriceStringVnd(livestreamPriceInput);
 
       if (onSaveAllPrices) {
         await onSaveAllPrices({
@@ -259,12 +265,11 @@ export const ProductPriceModal: React.FC<ProductPriceModalProps> = ({
                   Giá chương trình (Hiển thị to hơn, MÀU ĐỎ):
                 </label>
                 <div className="relative">
-                  <input
-                    type="text"
+                  <VndPriceInput
                     value={programPriceInput}
-                    onChange={(e) => setProgramPriceInput(e.target.value)}
-                    placeholder="VD: [Giá thợ ~1.250k] hoặc 1.250.000đ"
-                    className="w-full pl-3.5 pr-20 py-2.5 rounded-xl border border-rose-300 bg-rose-50/40 text-sm font-bold text-rose-600 outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-600"
+                    onValueChange={setProgramPriceInput}
+                    placeholder="VD: 1.250.000đ hoặc [Giá thợ ưu đãi]"
+                    className="w-full pl-3.5 pr-20 py-2.5 rounded-xl border border-rose-300 bg-rose-50/40 text-sm font-bold text-rose-600 outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-600 tabular-nums"
                     required
                   />
                   <span className="absolute right-3 top-3 text-[11px] text-rose-700 font-bold uppercase">
@@ -303,12 +308,11 @@ export const ProductPriceModal: React.FC<ProductPriceModalProps> = ({
                   Giá niêm yết / Giá bán gốc (Hiển thị GẠCH NGANG MÀU ĐEN):
                 </label>
                 <div className="relative">
-                  <input
-                    type="text"
+                  <VndPriceInput
                     value={referencePriceInput}
-                    onChange={(e) => setReferencePriceInput(e.target.value)}
-                    placeholder="VD: 1.890.000đ hoặc [Giá hãng 2.200k]"
-                    className="w-full pl-3.5 pr-28 py-2.5 rounded-xl border border-neutral-300 text-sm font-semibold text-neutral-900 outline-none focus:ring-2 focus:ring-neutral-500/20 focus:border-neutral-700"
+                    onValueChange={setReferencePriceInput}
+                    placeholder="VD: 1.890.000đ hoặc [Giá hãng]"
+                    className="w-full pl-3.5 pr-28 py-2.5 rounded-xl border border-neutral-300 text-sm font-semibold text-neutral-900 outline-none focus:ring-2 focus:ring-neutral-500/20 focus:border-neutral-700 tabular-nums"
                     required
                   />
                   <span className="absolute right-3 top-3 text-[11px] text-neutral-800 font-semibold line-through">
@@ -341,13 +345,12 @@ export const ProductPriceModal: React.FC<ProductPriceModalProps> = ({
                       </button>
                     )}
                   </div>
-                  <input
+                  <VndPriceInput
                     ref={flashInputRef}
-                    type="text"
                     value={flashSalePriceInput}
-                    onChange={(e) => setFlashSalePriceInput(e.target.value)}
-                    placeholder="VD: 1.090.000đ (hết giờ Flash Sale tự về giá sale thường ở trên)"
-                    className="w-full px-3 py-2 rounded-lg border border-amber-300 bg-white text-sm font-bold text-amber-900 outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
+                    onValueChange={setFlashSalePriceInput}
+                    placeholder="VD: 1090000 -> tự thành 1.090.000đ"
+                    className="w-full px-3 py-2 rounded-lg border border-amber-300 bg-white text-sm font-bold text-amber-900 outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500 tabular-nums"
                   />
                   <p className="text-[11px] text-amber-900">
                     Nếu điền, khách sẽ thấy giá này trong lúc phiên Flash Sale còn giờ; hết giờ hệ thống tự trả về Giá chương trình ở trên.
@@ -379,13 +382,12 @@ export const ProductPriceModal: React.FC<ProductPriceModalProps> = ({
                       </button>
                     )}
                   </div>
-                  <input
+                  <VndPriceInput
                     ref={liveInputRef}
-                    type="text"
                     value={livestreamPriceInput}
-                    onChange={(e) => setLivestreamPriceInput(e.target.value)}
-                    placeholder="VD: 990.000đ (chỉ áp dụng khi bạn gạt BẬT Khu Giá Trên Live)"
-                    className="w-full px-3 py-2 rounded-lg border border-rose-300 bg-white text-sm font-bold text-rose-700 outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500"
+                    onValueChange={setLivestreamPriceInput}
+                    placeholder="VD: 990000 -> tự thành 990.000đ"
+                    className="w-full px-3 py-2 rounded-lg border border-rose-300 bg-white text-sm font-bold text-rose-700 outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500 tabular-nums"
                   />
                   <p className="text-[11px] text-rose-900">
                     Khi bạn tắt Livestream, giá tự động quay về Giá Flash Sale (nếu có) hoặc Giá chương trình.
@@ -405,14 +407,14 @@ export const ProductPriceModal: React.FC<ProductPriceModalProps> = ({
                     1. Giá sale thường (ngoài giờ):
                   </span>
                   <span className="text-base sm:text-lg font-extrabold text-rose-600 font-mono tabular-nums leading-tight">
-                    {programPriceInput || currentProduct.programPrice}
+                    {normalizePriceStringVnd(programPriceInput || currentProduct.programPrice)}
                   </span>
                 </div>
 
                 <div className="text-right">
                   <span className="text-[10px] text-neutral-500 block">Giá niêm yết:</span>
                   <span className="text-xs sm:text-sm font-semibold text-neutral-900 line-through decoration-neutral-900 decoration-1.5 font-mono tabular-nums">
-                    {referencePriceInput || currentProduct.referencePrice}
+                    {normalizePriceStringVnd(referencePriceInput || currentProduct.referencePrice)}
                   </span>
                 </div>
               </div>
@@ -424,7 +426,7 @@ export const ProductPriceModal: React.FC<ProductPriceModalProps> = ({
                       2. Giá Flash Sale riêng:
                     </div>
                     <div className="font-mono font-extrabold text-orange-700 tabular-nums mt-0.5">
-                      {flashSalePriceInput.trim() || 'Chưa cài (dùng giá thường)'}
+                      {normalizePriceStringVnd(flashSalePriceInput) || 'Chưa cài (dùng giá thường)'}
                     </div>
                   </div>
                   <div className="p-2 rounded-xl bg-white border border-rose-200">
@@ -432,7 +434,7 @@ export const ProductPriceModal: React.FC<ProductPriceModalProps> = ({
                       3. Giá Livestream riêng:
                     </div>
                     <div className="font-mono font-extrabold text-rose-700 tabular-nums mt-0.5">
-                      {livestreamPriceInput.trim() || 'Chưa cài (dùng Flash/Thường)'}
+                      {normalizePriceStringVnd(livestreamPriceInput) || 'Chưa cài (dùng Flash/Thường)'}
                     </div>
                   </div>
                 </div>
@@ -484,7 +486,9 @@ export const ProductPriceModal: React.FC<ProductPriceModalProps> = ({
               {filteredProducts.map((p) => {
                 const isSelected = p.id === currentProduct.id;
                 const hasCustom = !!customPrices[p.id];
-                const progPrice = customPrices[p.id]?.programPrice ?? p.programPrice;
+                const progPrice = normalizePriceStringVnd(
+                  customPrices[p.id]?.programPrice ?? p.programPrice
+                );
 
                 return (
                   <button
@@ -509,7 +513,7 @@ export const ProductPriceModal: React.FC<ProductPriceModalProps> = ({
                       )}
                     </div>
                     <div className="flex items-center gap-1.5 shrink-0">
-                      <span className={`text-[11px] font-bold ${isSelected ? 'text-rose-300' : 'text-rose-600'}`}>
+                      <span className={`text-[11px] font-bold tabular-nums ${isSelected ? 'text-rose-300' : 'text-rose-600'}`}>
                         {progPrice}
                       </span>
                       {hasCustom && (

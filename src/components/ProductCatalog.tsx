@@ -67,6 +67,7 @@ interface ProductCatalogProps {
   onOpenManageVisibility?: () => void;
   customTexts?: Record<string, string>;
   onOpenVoucherWallet?: () => void;
+  flashSaleProductIds?: string[];
 }
 
 export const ProductCatalog: React.FC<ProductCatalogProps> = ({
@@ -101,6 +102,7 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
   onToggleHideProduct,
   onOpenManageVisibility,
   onOpenVoucherWallet,
+  flashSaleProductIds = [],
 }) => {
   const [activeDealFilter, setActiveDealFilter] = useState<'all' | 'flash_deal' | 'best_seller' | 'deep_discount' | 'new_arrival'>('all');
   const [activeCategoryTab, setActiveCategoryTab] = useState<string>('all');
@@ -181,16 +183,28 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
     () =>
       resolveFlagshipDeals({
         allProducts,
-        configuredIds: decorSettings?.flagshipProductIds,
+        configuredIds:
+          flashSaleProductIds.length > 0
+            ? flashSaleProductIds
+            : decorSettings?.flagshipProductIds,
         hiddenProductIds,
         includeHidden: isAdmin,
       }),
-    [allProducts, isAdmin, hiddenProductIds, decorSettings?.flagshipProductIds]
+    [allProducts, isAdmin, hiddenProductIds, decorSettings?.flagshipProductIds, flashSaleProductIds]
   );
 
+  const flashSaleOrderMap = useMemo(() => {
+    const map = new Map<string, number>();
+    flashSaleProductIds.forEach((id, idx) => {
+      if (!map.has(id)) map.set(id, idx);
+    });
+    return map;
+  }, [flashSaleProductIds]);
+
   // Filter products: For regular customers, completely hide products marked as hidden
+  // Also prioritize active Flash Sale products first
   const filteredProducts = useMemo(() => {
-    return allProducts.filter((p) => {
+    const matches = allProducts.filter((p) => {
       if (!isAdmin && hiddenProductIds.includes(p.id)) {
         return false;
       }
@@ -214,6 +228,8 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
       let matchDeal = true;
       if (activeDealFilter === 'flash_deal') {
         matchDeal =
+          flashSaleOrderMap.has(p.id) ||
+          Boolean(customPrice?.isFlashSaleActive) ||
           Boolean(p.highlightTag?.toLowerCase().includes('sale')) ||
           Boolean(p.highlightTag?.toLowerCase().includes('giảm')) ||
           Boolean(p.highlightTag?.toLowerCase().includes('deal')) ||
@@ -240,6 +256,22 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
 
       return matchCategory && matchPrice && matchSearch && matchDeal;
     });
+
+    if (flashSaleOrderMap.size === 0) return matches;
+
+    return [...matches].sort((a, b) => {
+      const aFlashIdx = flashSaleOrderMap.has(a.id)
+        ? flashSaleOrderMap.get(a.id)!
+        : customPrices[a.id]?.isFlashSaleActive
+        ? 1000
+        : Number.MAX_SAFE_INTEGER;
+      const bFlashIdx = flashSaleOrderMap.has(b.id)
+        ? flashSaleOrderMap.get(b.id)!
+        : customPrices[b.id]?.isFlashSaleActive
+        ? 1000
+        : Number.MAX_SAFE_INTEGER;
+      return aFlashIdx - bFlashIdx;
+    });
   }, [
     allProducts,
     activeCategoryTab,
@@ -250,6 +282,7 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
     hiddenProductIds,
     showBudgetFilter,
     activeDealFilter,
+    flashSaleOrderMap,
   ]);
 
   const scrollFilteredLeft = () => {
@@ -678,7 +711,23 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
             ) : (
               <div className="space-y-10">
                 {displayedCategories.map((category) => {
-                  const catProducts = allProducts.filter((p) => p.category === category.id);
+                  const rawCatProducts = allProducts.filter((p) => p.category === category.id);
+                  const catProducts =
+                    flashSaleOrderMap.size === 0
+                      ? rawCatProducts
+                      : [...rawCatProducts].sort((a, b) => {
+                          const aIdx = flashSaleOrderMap.has(a.id)
+                            ? flashSaleOrderMap.get(a.id)!
+                            : customPrices[a.id]?.isFlashSaleActive
+                            ? 1000
+                            : Number.MAX_SAFE_INTEGER;
+                          const bIdx = flashSaleOrderMap.has(b.id)
+                            ? flashSaleOrderMap.get(b.id)!
+                            : customPrices[b.id]?.isFlashSaleActive
+                            ? 1000
+                            : Number.MAX_SAFE_INTEGER;
+                          return aIdx - bIdx;
+                        });
                   return (
                     <CategorySection
                       key={category.id}

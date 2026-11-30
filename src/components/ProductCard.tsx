@@ -21,6 +21,7 @@ import {
 import { ProductItem, COMPANY_INFO } from '../data/products';
 import { trackEvent } from '../lib/tracking';
 import type { EffectiveCustomPrice } from '../lib/flashSalePricing';
+import { normalizePriceStringVnd } from '../lib/priceFormat';
 
 interface ProductCardProps {
   product: ProductItem;
@@ -62,8 +63,13 @@ export const ProductCard: React.FC<ProductCardProps> = ({
     return null;
   }
 
-  const programPriceStr = customPrice?.programPrice || product.programPrice;
-  const referencePriceStr = customPrice?.referencePrice || product.referencePrice;
+  const programPriceStr = normalizePriceStringVnd(
+    customPrice?.programPrice || product.programPrice
+  );
+  const referencePriceStr = normalizePriceStringVnd(
+    customPrice?.referencePrice || product.referencePrice
+  );
+  const regularSalePriceStr = normalizePriceStringVnd(customPrice?.regularSalePrice);
 
   // Calculate discount percent if available
   const discountPercent = useMemo(() => {
@@ -346,15 +352,15 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             {customPrice?.isLivestreamPriceActive ? (
               <div className="mt-0.5 text-[10px] sm:text-[11px] font-bold text-rose-700 tabular-nums">
                 Giá trên Live
-                {customPrice.regularSalePrice && customPrice.regularSalePrice !== programPriceStr
-                  ? ` · Giá thường: ${customPrice.regularSalePrice}`
+                {regularSalePriceStr && regularSalePriceStr !== programPriceStr
+                  ? ` · Giá thường: ${regularSalePriceStr}`
                   : ''}
               </div>
             ) : customPrice?.isFlashSaleActive &&
-              customPrice.regularSalePrice &&
-              customPrice.regularSalePrice !== programPriceStr ? (
+              regularSalePriceStr &&
+              regularSalePriceStr !== programPriceStr ? (
               <div className="mt-0.5 text-[10px] sm:text-[11px] font-medium text-amber-800 tabular-nums">
-                Giá Flash Sale · Giá thường: {customPrice.regularSalePrice}
+                Giá Flash Sale · Giá thường: {regularSalePriceStr}
               </div>
             ) : null}
           </div>
@@ -367,8 +373,8 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             </div>
           )}
 
-          {/* Optional Promo Slot Bar (only shown if Admin enters slotText; otherwise shows honest stock status) */}
-          {meta.slotText ? (
+          {/* Optional Promo Slot Bar */}
+          {meta.slotText && (
             <div className="mt-2">
               <div className="bg-amber-100/90 rounded-full h-4 sm:h-4.5 relative overflow-hidden flex items-center border border-amber-200/80">
                 <div className="bg-gradient-to-r from-amber-400 via-orange-400 to-orange-500 h-full w-3/5 rounded-full" />
@@ -378,21 +384,26 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                 </div>
               </div>
             </div>
-          ) : typeof product.stockCountNumber === 'number' ? (
+          )}
+
+          {/* Always display live remaining warehouse stock quantity to buyers */}
+          {typeof product.stockCountNumber === 'number' ? (
             <div
-              className={`mt-1.5 text-[11px] font-semibold line-clamp-1 leading-snug tabular-nums ${
+              className={`mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-bold leading-snug tabular-nums w-fit max-w-full ${
                 product.stockCountNumber === 0
-                  ? 'text-rose-600'
+                  ? 'bg-rose-50 text-rose-700 border-rose-200'
                   : product.stockCountNumber <= 3
-                  ? 'text-amber-700'
-                  : 'text-emerald-700'
+                  ? 'bg-amber-50 text-amber-800 border-amber-200'
+                  : 'bg-emerald-50 text-emerald-700 border-emerald-200'
               }`}
             >
-              {product.stockCountNumber === 0
-                ? 'Tạm hết hàng (0 sp)'
-                : product.stockCountNumber <= 3
-                ? `Sắp hết · Còn ${product.stockCountNumber} sp`
-                : `✓ Còn ${product.stockCountNumber} sp sẵn kho`}
+              <span className="truncate">
+                {product.stockCountNumber === 0
+                  ? 'Tạm hết hàng (0 sp)'
+                  : product.stockCountNumber <= 3
+                  ? `Sắp hết · Chỉ còn ${product.stockCountNumber} sp`
+                  : `✓ Kho còn ${product.stockCountNumber} sp`}
+              </span>
             </div>
           ) : product.stockStatus ? (
             <div className="mt-1.5 text-[11px] text-emerald-700 font-medium line-clamp-2 leading-snug">
@@ -439,38 +450,56 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             BOTTOM ACTION BUTTONS: 1 MỤC TIÊU DUY NHẤT ("Đặt giữ giá 24h") + "Hỏi nhanh qua Zalo"
            ========================================================================= */}
         <div className="mt-3 pt-2 border-t border-neutral-100 space-y-1.5">
-          <button
-            type="button"
-            onClick={() => {
-              trackEvent('select_deal', {
-                productId: product.id,
-                productName: product.name,
-                category: product.category,
-                price: programPriceStr,
-              });
-              trackEvent('click_hold_price', {
-                productId: product.id,
-                productName: product.name,
-                category: product.category,
-                price: programPriceStr,
-              });
-              if (onBuyProduct) {
-                onBuyProduct(product);
-              } else if (onConsultProduct) {
-                onConsultProduct(product);
-              } else {
-                onSelect(product);
-              }
-            }}
-            className="w-full py-2 sm:py-2.5 px-2.5 rounded-xl text-xs sm:text-sm font-extrabold text-white bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-700 hover:to-red-700 active:scale-[0.98] transition-all flex items-center justify-center gap-1 text-center cursor-pointer shadow-xs"
-            title="Đặt giữ giá ưu đãi 24h - Sale xác nhận trong 5 phút"
-          >
-            <span>Đặt giữ giá 24h</span>
-          </button>
+          {product.stockCountNumber === 0 ? (
+            <button
+              type="button"
+              onClick={() => {
+                if (onConsultProduct) {
+                  onConsultProduct(product);
+                } else {
+                  onBuyProduct?.(product);
+                }
+              }}
+              className="w-full py-2 sm:py-2.5 px-2.5 rounded-xl text-xs sm:text-sm font-extrabold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 transition-all flex items-center justify-center gap-1 text-center cursor-pointer"
+              title="Sản phẩm đang tạm hết hàng — Bấm để nhờ sale kiểm tra lô nhập mới"
+            >
+              <span>Tạm hết · Nhờ kiểm kho</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                trackEvent('select_deal', {
+                  productId: product.id,
+                  productName: product.name,
+                  category: product.category,
+                  price: programPriceStr,
+                });
+                trackEvent('click_hold_price', {
+                  productId: product.id,
+                  productName: product.name,
+                  category: product.category,
+                  price: programPriceStr,
+                });
+                if (onBuyProduct) {
+                  onBuyProduct(product);
+                } else if (onConsultProduct) {
+                  onConsultProduct(product);
+                } else {
+                  onSelect(product);
+                }
+              }}
+              className="w-full py-2 sm:py-2.5 px-2.5 rounded-xl text-xs sm:text-sm font-extrabold text-white bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-700 hover:to-red-700 active:scale-[0.98] transition-all flex items-center justify-center gap-1 text-center cursor-pointer shadow-xs"
+              title="Đặt giữ giá ưu đãi 24h - Sale xác nhận trong 5 phút"
+            >
+              <span>Đặt giữ giá 24h</span>
+            </button>
+          )}
 
           <div className="grid grid-cols-2 gap-1 sm:gap-1.5">
             <button
               type="button"
+              disabled={product.stockCountNumber === 0 && !isSelected}
               onClick={(e) => {
                 e.stopPropagation();
                 trackEvent('toggle_cart', {
@@ -480,12 +509,20 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                 });
                 onSelect(product);
               }}
-              className={`py-1.5 px-1 sm:px-2 rounded-lg text-[10px] sm:text-[11px] font-bold border transition-all flex items-center justify-center gap-0.5 sm:gap-1 text-center whitespace-nowrap cursor-pointer ${
+              className={`py-1.5 px-1 sm:px-2 rounded-lg text-[10px] sm:text-[11px] font-bold border transition-all flex items-center justify-center gap-0.5 sm:gap-1 text-center whitespace-nowrap ${
                 isSelected
-                  ? 'bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100'
-                  : 'bg-neutral-50 hover:bg-neutral-100 text-neutral-700 border-neutral-200'
+                  ? 'bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100 cursor-pointer'
+                  : product.stockCountNumber === 0
+                  ? 'bg-neutral-100 text-neutral-400 border-neutral-200 cursor-not-allowed'
+                  : 'bg-neutral-50 hover:bg-neutral-100 text-neutral-700 border-neutral-200 cursor-pointer'
               }`}
-              title={isSelected ? 'Bấm để bỏ khỏi giỏ hàng riêng' : 'Thêm sản phẩm vào giỏ hàng riêng'}
+              title={
+                product.stockCountNumber === 0 && !isSelected
+                  ? 'Sản phẩm tạm hết hàng'
+                  : isSelected
+                  ? 'Bấm để bỏ khỏi giỏ hàng riêng'
+                  : 'Thêm sản phẩm vào giỏ hàng riêng'
+              }
             >
               {isSelected ? (
                 <>

@@ -23,6 +23,7 @@ import {
 import type { CategoryItem, ProductItem } from '../data/products';
 import type { ResolvedAdminProduct } from '../lib/productImportExport';
 import type { BrowserSyncResult } from '../lib/browserProductSync';
+import { normalizePriceStringVnd } from '../lib/priceFormat';
 
 interface AdminProductTableProps {
   products: ResolvedAdminProduct[];
@@ -516,11 +517,11 @@ export const AdminProductTable: React.FC<AdminProductTableProps> = ({
                       {/* Prices */}
                       <td className="py-3 px-3 whitespace-nowrap tabular-nums">
                         <div className="text-sm font-bold text-rose-700">
-                          {p.effectiveProgramPrice}
+                          {normalizePriceStringVnd(p.effectiveProgramPrice)}
                         </div>
                         {p.effectiveReferencePrice && (
                           <div className="text-xs text-slate-400 line-through">
-                            {p.effectiveReferencePrice}
+                            {normalizePriceStringVnd(p.effectiveReferencePrice)}
                           </div>
                         )}
                         {(p.customProgramPrice || p.customReferencePrice) && (

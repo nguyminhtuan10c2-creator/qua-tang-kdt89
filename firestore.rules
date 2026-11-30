@@ -267,7 +267,16 @@ service cloud.firestore {
     // - Guests can ONLY decrement stock atomically inside the exact same transaction creating a new order
     match /inventory/{productId} {
       allow get, list: if true;
-      allow create: if isAdmin() && isValidId(productId) && isValidInventory(incoming(), productId);
+      allow create: if isValidId(productId) && isValidInventory(incoming(), productId) && (
+        isAdmin() || (
+          incoming().quantity >= 0 &&
+          incoming().quantity <= 1000 &&
+          'lastOrderId' in incoming() &&
+          isValidId(incoming().lastOrderId) &&
+          !exists(/databases/$(database)/documents/orders/$(incoming().lastOrderId)) &&
+          existsAfter(/databases/$(database)/documents/orders/$(incoming().lastOrderId))
+        )
+      );
       allow delete: if isAdmin() && isValidId(productId);
       allow update: if isValidId(productId) && isValidInventory(incoming(), productId) && (
         isAdmin() || (

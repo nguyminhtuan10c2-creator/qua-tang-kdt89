@@ -1,5 +1,10 @@
 import type { ProductItem } from '../data/products';
-import type { FlashSaleTimeSlot, SiteDecorSettings } from './firebase';
+import type {
+  FlashSaleScheduledCampaign,
+  FlashSaleTimeSlot,
+  SiteDecorSettings,
+} from './firebase';
+import { normalizePriceStringVnd } from './priceFormat';
 
 export type ActivePriceTier = 'livestream' | 'flash_sale' | 'regular';
 
@@ -19,13 +24,27 @@ export interface FlashSaleWindowStatus {
   nextStartMs?: number | null;
   activeSlotLabel?: string;
   nextSlotLabel?: string;
-  mode: 'daily_slots' | 'custom_timer' | 'daily' | 'disabled';
+  activeCampaignId?: string;
+  activeCampaignTitle?: string;
+  activeCampaignBadge?: string;
+  activeCampaignHint?: string;
+  activeProductIds?: string[];
+  activeFlashPrices?: Record<string, string>;
+  upcomingCampaignTitle?: string;
+  mode: 'scheduled_campaign' | 'daily_slots' | 'custom_timer' | 'daily' | 'disabled';
 }
 
 export interface LivestreamWindowStatus {
   isActive: boolean;
   isExpired: boolean;
   targetEndMs: number | null;
+}
+
+export interface ScheduledCampaignEvaluation {
+  status: 'active' | 'upcoming' | 'ended' | 'disabled' | 'invalid';
+  startMs: number | null;
+  endMs: number | null;
+  slotLabel?: string;
 }
 
 export const DEFAULT_FLASH_SALE_SLOTS: FlashSaleTimeSlot[] = [
@@ -59,6 +78,154 @@ export function parseLivestreamEndMs(endTime?: string): number | null {
   if (!raw) return null;
   const parsed = new Date(raw).getTime();
   return Number.isNaN(parsed) ? null : parsed;
+}
+
+const formatShortDateTimeLabel = (ms: number): string => {
+  const d = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(d.getHours())}:${pad(d.getMinutes())} ${pad(d.getDate())}/${pad(
+    d.getMonth() + 1
+  )}`;
+};
+
+export function evaluateScheduledCampaign(
+  campaign: FlashSaleScheduledCampaign,
+  nowMs: number = Date.now()
+): ScheduledCampaignEvaluation {
+  if (campaign.enabled === false) {
+    return { status: 'disabled', startMs: null, endMs: null };
+  }
+
+  if (campaign.scheduleType === 'datetime_range') {
+    const startMs = parseLivestreamEndMs(campaign.startDateTime);
+    const endMs = parseLivestreamEndMs(campaign.endDateTime);
+    if (startMs === null || endMs === null || endMs <= startMs) {
+      return { status: 'invalid', startMs, endMs };
+    }
+    const label = `${formatShortDateTimeLabel(startMs)} – ${formatShortDateTimeLabel(endMs)}`;
+    if (nowMs >= startMs && nowMs < endMs) {
+      return { status: 'active', startMs, endMs, slotLabel: label };
+    }
+    if (nowMs < startMs) {
+      return { status: 'upcoming', startMs, endMs, slotLabel: label };
+    }
+    return { status: 'ended', startMs, endMs, slotLabel: label };
+  }
+
+  // daily_slot
+  const startMin = parseTimeHmToMinutes(campaign.dailyStartTime);
+  const endMin = parseTimeHmToMinutes(campaign.dailyEndTime);
+  if (startMin === null || endMin === null || endMin <= startMin) {
+    return { status: 'invalid', startMs: null, endMs: null };
+  }
+
+  const nowDate = new Date(nowMs);
+  const year = nowDate.getFullYear();
+  const month = nowDate.getMonth();
+  const day = nowDate.getDate();
+
+  const todayStart = new Date(
+    year,
+    month,
+    day,
+    Math.floor(startMin / 60),
+    startMin % 60,
+    0,
+    0
+  ).getTime();
+  const todayEnd = new Date(
+    year,
+    month,
+    day,
+    Math.floor(endMin / 60),
+    endMin % 60,
+    0,
+    0
+  ).getTime();
+
+  const label = `${campaign.dailyStartTime} – ${campaign.dailyEndTime}`;
+  if (nowMs >= todayStart && nowMs < todayEnd) {
+    return { status: 'active', startMs: todayStart, endMs: todayEnd, slotLabel: label };
+  }
+  if (nowMs < todayStart) {
+    return { status: 'upcoming', startMs: todayStart, endMs: todayEnd, slotLabel: label };
+  }
+
+  const tomorrowStart = new Date(
+    year,
+    month,
+    day + 1,
+    Math.floor(startMin / 60),
+    startMin % 60,
+    0,
+    0
+  ).getTime();
+  const tomorrowEnd = new Date(
+    year,
+    month,
+    day + 1,
+    Math.floor(endMin / 60),
+    endMin % 60,
+    0,
+    0
+  ).getTime();
+  return {
+    status: 'upcoming',
+    startMs: tomorrowStart,
+    endMs: tomorrowEnd,
+    slotLabel: `${label} (ngày mai)`,
+  };
+}
+
+export function resolveScheduledFlashCampaigns(
+  campaigns: FlashSaleScheduledCampaign[] | undefined,
+  nowMs: number = Date.now()
+): {
+  active?: {
+    campaign: FlashSaleScheduledCampaign;
+    evalResult: ScheduledCampaignEvaluation;
+  };
+  nextUpcoming?: {
+    campaign: FlashSaleScheduledCampaign;
+    evalResult: ScheduledCampaignEvaluation;
+  };
+} {
+  const list = Array.isArray(campaigns) ? campaigns : [];
+  if (list.length === 0) return {};
+
+  let activeDateRange:
+    | { campaign: FlashSaleScheduledCampaign; evalResult: ScheduledCampaignEvaluation }
+    | undefined;
+  let activeDailySlot:
+    | { campaign: FlashSaleScheduledCampaign; evalResult: ScheduledCampaignEvaluation }
+    | undefined;
+  let nextUpcoming:
+    | { campaign: FlashSaleScheduledCampaign; evalResult: ScheduledCampaignEvaluation }
+    | undefined;
+
+  for (const campaign of list) {
+    const evalResult = evaluateScheduledCampaign(campaign, nowMs);
+    if (evalResult.status === 'active') {
+      if (campaign.scheduleType === 'datetime_range' && !activeDateRange) {
+        activeDateRange = { campaign, evalResult };
+      } else if (campaign.scheduleType === 'daily_slot' && !activeDailySlot) {
+        activeDailySlot = { campaign, evalResult };
+      }
+    } else if (evalResult.status === 'upcoming' && evalResult.startMs !== null) {
+      if (
+        !nextUpcoming ||
+        (nextUpcoming.evalResult.startMs !== null &&
+          evalResult.startMs < nextUpcoming.evalResult.startMs)
+      ) {
+        nextUpcoming = { campaign, evalResult };
+      }
+    }
+  }
+
+  return {
+    active: activeDateRange || activeDailySlot,
+    nextUpcoming,
+  };
 }
 
 export function getLivestreamWindowStatus(
@@ -197,6 +364,38 @@ export function getFlashSaleWindowStatus(
     };
   }
 
+  // 1. Pre-scheduled campaigns take automatic priority whenever their window matches
+  const { active: activeScheduled, nextUpcoming } = resolveScheduledFlashCampaigns(
+    decorSettings?.flashSaleScheduledCampaigns,
+    nowMs
+  );
+
+  if (activeScheduled) {
+    const { campaign, evalResult } = activeScheduled;
+    return {
+      isActive: true,
+      isExpired: false,
+      targetEndMs: evalResult.endMs,
+      nextStartMs: null,
+      activeSlotLabel: evalResult.slotLabel,
+      activeCampaignId: campaign.id,
+      activeCampaignTitle: campaign.title,
+      activeCampaignBadge: campaign.badge,
+      activeCampaignHint: campaign.hint,
+      activeProductIds: campaign.productIds,
+      activeFlashPrices: campaign.prices,
+      mode: 'scheduled_campaign',
+    };
+  }
+
+  const upcomingInfo = nextUpcoming
+    ? {
+        nextStartMs: nextUpcoming.evalResult.startMs,
+        nextSlotLabel: nextUpcoming.evalResult.slotLabel,
+        upcomingCampaignTitle: nextUpcoming.campaign.title,
+      }
+    : undefined;
+
   const rawSlots = decorSettings?.flashSaleDailySlots || [];
   const hasAnyValidSlot = rawSlots.some((s) => {
     if (s.enabled === false) return false;
@@ -213,7 +412,8 @@ export function getFlashSaleWindowStatus(
   const customEndMs = parseLivestreamEndMs(rawEndTime);
 
   const explicitMode = decorSettings?.flashSaleScheduleMode;
-  const resolvedMode: 'daily_slots' | 'single_end' | 'always_today' =
+  const resolvedMode: 'scheduled_only' | 'daily_slots' | 'single_end' | 'always_today' =
+    explicitMode === 'scheduled_only' ||
     explicitMode === 'daily_slots' ||
     explicitMode === 'single_end' ||
     explicitMode === 'always_today'
@@ -224,8 +424,35 @@ export function getFlashSaleWindowStatus(
       ? 'single_end'
       : 'always_today';
 
+  if (resolvedMode === 'scheduled_only') {
+    return {
+      isActive: false,
+      isExpired: true,
+      targetEndMs: null,
+      nextStartMs: upcomingInfo?.nextStartMs ?? null,
+      nextSlotLabel: upcomingInfo?.nextSlotLabel,
+      upcomingCampaignTitle: upcomingInfo?.upcomingCampaignTitle,
+      mode: 'scheduled_campaign',
+    };
+  }
+
   if (resolvedMode === 'daily_slots') {
-    return evaluateDailySlotsWindow(rawSlots, nowMs);
+    const slotStatus = evaluateDailySlotsWindow(rawSlots, nowMs);
+    if (!slotStatus.isActive && upcomingInfo?.nextStartMs) {
+      if (
+        slotStatus.nextStartMs === null ||
+        slotStatus.nextStartMs === undefined ||
+        upcomingInfo.nextStartMs < slotStatus.nextStartMs
+      ) {
+        return {
+          ...slotStatus,
+          nextStartMs: upcomingInfo.nextStartMs,
+          nextSlotLabel: upcomingInfo.nextSlotLabel,
+          upcomingCampaignTitle: upcomingInfo.upcomingCampaignTitle,
+        };
+      }
+    }
+    return slotStatus;
   }
 
   if (resolvedMode === 'single_end') {
@@ -234,7 +461,9 @@ export function getFlashSaleWindowStatus(
         isActive: false,
         isExpired: true,
         targetEndMs: customEndMs,
-        nextStartMs: null,
+        nextStartMs: upcomingInfo?.nextStartMs ?? null,
+        nextSlotLabel: upcomingInfo?.nextSlotLabel,
+        upcomingCampaignTitle: upcomingInfo?.upcomingCampaignTitle,
         mode: 'custom_timer',
       };
     }
@@ -279,16 +508,32 @@ export function buildEffectiveCustomPrices(params: {
 
   const windowStatus = getFlashSaleWindowStatus(decorSettings, hiddenSections, nowMs);
   const livestreamStatus = getLivestreamWindowStatus(decorSettings, nowMs);
-  const flashMap = decorSettings?.flashSalePrices || {};
+  const isUsingScheduledCampaign = Boolean(windowStatus.activeCampaignId);
+  const flashMap = isUsingScheduledCampaign
+    ? windowStatus.activeFlashPrices || {}
+    : decorSettings?.flashSalePrices || {};
+  const scheduledProductSet = isUsingScheduledCampaign
+    ? new Set(windowStatus.activeProductIds || [])
+    : null;
+  const fallbackFlashMap = decorSettings?.flashSalePrices || {};
   const liveMap = decorSettings?.livestreamPrices || {};
   const effectivePrices: Record<string, EffectiveCustomPrice> = {};
 
   for (const prod of products) {
     const base = baseCustomPrices[prod.id];
-    const regularSalePrice = (base?.programPrice || prod.programPrice || '').trim();
-    const baseReferencePrice = (base?.referencePrice || prod.referencePrice || '').trim();
-    const liveRaw = (liveMap[prod.id] || '').trim();
-    const flashRaw = (flashMap[prod.id] || '').trim();
+    const regularSalePrice = normalizePriceStringVnd(
+      (base?.programPrice || prod.programPrice || '').trim()
+    );
+    const baseReferencePrice = normalizePriceStringVnd(
+      (base?.referencePrice || prod.referencePrice || '').trim()
+    );
+    const liveRaw = normalizePriceStringVnd((liveMap[prod.id] || '').trim());
+
+    let flashRaw = normalizePriceStringVnd((flashMap[prod.id] || '').trim());
+    if (!flashRaw && isUsingScheduledCampaign && scheduledProductSet?.has(prod.id)) {
+      // If scheduled campaign includes this product without an explicit override, fallback to default flash sale price if any
+      flashRaw = normalizePriceStringVnd((fallbackFlashMap[prod.id] || '').trim());
+    }
 
     if (livestreamStatus.isActive && liveRaw) {
       const hasDistinctRegular = regularSalePrice !== '' && regularSalePrice !== liveRaw;
@@ -316,8 +561,10 @@ export function buildEffectiveCustomPrices(params: {
       };
     } else if (base) {
       effectivePrices[prod.id] = {
-        programPrice: base.programPrice,
-        referencePrice: base.referencePrice,
+        programPrice: base.programPrice ? normalizePriceStringVnd(base.programPrice) : undefined,
+        referencePrice: base.referencePrice
+          ? normalizePriceStringVnd(base.referencePrice)
+          : undefined,
         activePriceTier: 'regular',
       };
     }
@@ -327,8 +574,10 @@ export function buildEffectiveCustomPrices(params: {
   for (const [pid, base] of Object.entries(baseCustomPrices)) {
     if (!effectivePrices[pid] && base) {
       effectivePrices[pid] = {
-        programPrice: base.programPrice,
-        referencePrice: base.referencePrice,
+        programPrice: base.programPrice ? normalizePriceStringVnd(base.programPrice) : undefined,
+        referencePrice: base.referencePrice
+          ? normalizePriceStringVnd(base.referencePrice)
+          : undefined,
         activePriceTier: 'regular',
       };
     }

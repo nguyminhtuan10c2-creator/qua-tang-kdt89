@@ -168,6 +168,21 @@ export interface FlashSaleTimeSlot {
   enabled?: boolean;
 }
 
+export interface FlashSaleScheduledCampaign {
+  id: string;
+  title: string;
+  enabled?: boolean;
+  scheduleType: 'datetime_range' | 'daily_slot';
+  startDateTime?: string; // "YYYY-MM-DDTHH:mm"
+  endDateTime?: string; // "YYYY-MM-DDTHH:mm"
+  dailyStartTime?: string; // "HH:mm"
+  dailyEndTime?: string; // "HH:mm"
+  productIds: string[];
+  prices: Record<string, string>;
+  badge?: string;
+  hint?: string;
+}
+
 export interface SiteDecorSettings {
   showCountdown?: boolean;
   activeSaleCampaignId?: string; // 'double_11' | 'black_friday' | 'double_12' | 'tet_holiday' | 'year_end' | 'daily_flash'
@@ -192,8 +207,9 @@ export interface SiteDecorSettings {
   showFlagshipDeals?: boolean; // Bật / Tắt khối Flash Sale đầu trang
   flagshipProductIds?: string[]; // Danh sách ID sản phẩm hiển thị trong khối Flash Sale (theo thứ tự)
   flashSaleEndTime?: string; // Thời gian kết thúc đếm ngược Flash Sale (ISO datetime hoặc rỗng = 23:59 hôm nay)
-  flashSaleScheduleMode?: 'daily_slots' | 'single_end' | 'always_today'; // Lịch chạy Flash Sale: nhiều khung giờ hàng ngày | 1 mốc kết thúc | cả ngày
+  flashSaleScheduleMode?: 'scheduled_only' | 'daily_slots' | 'single_end' | 'always_today'; // Lịch chạy Flash Sale: chỉ chạy lịch cài trước | nhiều khung giờ hàng ngày | 1 mốc kết thúc | cả ngày
   flashSaleDailySlots?: FlashSaleTimeSlot[]; // Các khung giờ Flash Sale mỗi ngày (vd: 08:00-10:00, 12:00-13:00, 17:00-19:00)
+  flashSaleScheduledCampaigns?: FlashSaleScheduledCampaign[]; // Danh sách lịch Flash Sale cài trước (sản phẩm + giá + khung thời gian)
   flashSalePrices?: Record<string, string>; // Giá Flash Sale tạm thời theo ID sản phẩm (hết giờ tự về giá sale thường)
   flashSalePricesEnabled?: boolean; // Bật/tắt áp dụng giá Flash Sale tạm thời
   livestreamMode?: boolean; // Legacy flag (kept for backwards compatibility)
@@ -886,7 +902,8 @@ export async function submitOrderToFirestore(order: OrderPayload): Promise<strin
  * Submit order and automatically deduct product inventory atomically inside a Firestore transaction.
  */
 export async function submitOrderAndDeductInventory(
-  order: OrderPayload
+  order: OrderPayload,
+  initialStocks?: Record<string, number | undefined>
 ): Promise<{ orderId: string; stockDeductions: OrderStockDeduction[]; createdAt: string }> {
   const orderId = `kdt_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
   const nowIso = new Date().toISOString();
@@ -918,13 +935,29 @@ export async function submitOrderAndDeductInventory(
         orderedQty: number;
         beforeQty: number;
         afterQty: number;
+        docExists: boolean;
       }> = [];
 
       entries.forEach(([pid, info], idx) => {
         const snap = invSnaps[idx];
-        if (!snap.exists()) return;
-        const data = snap.data() as InventoryRecord;
-        const beforeQty = Math.max(0, Math.floor(Number(data.quantity) || 0));
+        let beforeQty: number | null = null;
+        let docExists = false;
+
+        if (snap.exists()) {
+          const data = snap.data() as InventoryRecord;
+          beforeQty = Math.max(0, Math.floor(Number(data.quantity) || 0));
+          docExists = true;
+        } else if (
+          initialStocks &&
+          typeof initialStocks[pid] === 'number' &&
+          !Number.isNaN(initialStocks[pid])
+        ) {
+          beforeQty = Math.max(0, Math.floor(initialStocks[pid]!));
+          docExists = false;
+        }
+
+        if (beforeQty === null) return;
+
         if (info.qty > beforeQty) {
           if (beforeQty === 0) {
             throw new Error(
@@ -935,6 +968,7 @@ export async function submitOrderAndDeductInventory(
             `Sản phẩm "${info.name}" trong kho chỉ còn ${beforeQty} cái (bạn đang đặt ${info.qty}). Vui lòng giảm số lượng.`
           );
         }
+
         const afterQty = beforeQty - info.qty;
         deductions.push({
           productId: pid,
@@ -950,6 +984,7 @@ export async function submitOrderAndDeductInventory(
           orderedQty: info.qty,
           beforeQty,
           afterQty,
+          docExists,
         });
       });
 
@@ -973,7 +1008,11 @@ export async function submitOrderAndDeductInventory(
           lastChangeNote: `Đơn ${orderId} (-${w.orderedQty})`.slice(0, 200),
           lastOrderId: orderId,
         };
-        tx.update(invRef, invUpdate as Record<string, any>);
+        if (w.docExists) {
+          tx.update(invRef, invUpdate as Record<string, any>);
+        } else {
+          tx.set(invRef, invUpdate as Record<string, any>);
+        }
 
         const logId = `log_${Date.now()}_${idx}_${Math.random().toString(36).substring(2, 6)}`;
         const logPayload: InventoryLogRecord = stripUndefinedDeep({

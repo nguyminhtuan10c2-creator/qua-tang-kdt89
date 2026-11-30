@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { X, DollarSign, Tag, Check, RotateCcw, AlertCircle, Sparkles, Radio } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { X, Tag, Check, RotateCcw, Sparkles, Radio } from 'lucide-react';
 import { PRODUCTS, ProductItem } from '../data/products';
 
 export interface CustomPrice {
@@ -12,13 +12,20 @@ interface ProductPriceModalProps {
   onClose: () => void;
   targetProduct: ProductItem | null;
   customPrices: Record<string, CustomPrice>;
-  onSavePrice: (productId: string, price: CustomPrice) => void;
-  onResetPrice: (productId: string) => void;
+  onSavePrice: (productId: string, price: CustomPrice) => void | Promise<void>;
+  onResetPrice: (productId: string) => void | Promise<void>;
   productsList?: ProductItem[];
   flashSalePrices?: Record<string, string>;
-  onSaveFlashSalePrice?: (productId: string, flashPrice: string) => void;
+  onSaveFlashSalePrice?: (productId: string, flashPrice: string) => void | Promise<void>;
   livestreamPrices?: Record<string, string>;
-  onSaveLivestreamPrice?: (productId: string, livePrice: string) => void;
+  onSaveLivestreamPrice?: (productId: string, livePrice: string) => void | Promise<void>;
+  onSaveAllPrices?: (params: {
+    productId: string;
+    price: CustomPrice;
+    flashSalePrice: string;
+    livestreamPrice: string;
+  }) => Promise<void>;
+  onResetAllPrices?: (productId: string) => Promise<void>;
 }
 
 export const ProductPriceModal: React.FC<ProductPriceModalProps> = ({
@@ -33,6 +40,8 @@ export const ProductPriceModal: React.FC<ProductPriceModalProps> = ({
   onSaveFlashSalePrice,
   livestreamPrices = {},
   onSaveLivestreamPrice,
+  onSaveAllPrices,
+  onResetAllPrices,
 }) => {
   const catalog = productsList && productsList.length > 0 ? productsList : PRODUCTS;
   const [selectedProductId, setSelectedProductId] = useState<string>(
@@ -43,61 +52,105 @@ export const ProductPriceModal: React.FC<ProductPriceModalProps> = ({
   const [flashSalePriceInput, setFlashSalePriceInput] = useState<string>('');
   const [livestreamPriceInput, setLivestreamPriceInput] = useState<string>('');
   const [searchFilter, setSearchFilter] = useState<string>('');
+  const [isSaving, setIsSaving] = useState<boolean>(false);
   const [successMsg, setSuccessMsg] = useState<string>('');
 
+  const lastInitKeyRef = useRef<string>('');
+
   useEffect(() => {
-    if (targetProduct) {
+    if (isOpen && targetProduct) {
       setSelectedProductId(targetProduct.id);
     }
-  }, [targetProduct]);
+    if (!isOpen) {
+      lastInitKeyRef.current = '';
+      setSuccessMsg('');
+    }
+  }, [isOpen, targetProduct]);
 
   const currentProduct =
     catalog.find((p) => p.id === selectedProductId) || targetProduct || catalog[0];
 
   useEffect(() => {
-    if (currentProduct) {
-      const existing = customPrices[currentProduct.id];
-      setProgramPriceInput(existing?.programPrice ?? currentProduct.programPrice);
-      setReferencePriceInput(existing?.referencePrice ?? currentProduct.referencePrice);
-      setFlashSalePriceInput(flashSalePrices[currentProduct.id] || '');
-      setLivestreamPriceInput(livestreamPrices[currentProduct.id] || '');
-    }
-  }, [selectedProductId, customPrices, flashSalePrices, livestreamPrices, currentProduct]);
+    if (!isOpen || !currentProduct) return;
+    const initKey = `${currentProduct.id}`;
+    if (lastInitKeyRef.current === initKey) return;
+    lastInitKeyRef.current = initKey;
+
+    const existing = customPrices[currentProduct.id];
+    setProgramPriceInput(existing?.programPrice ?? currentProduct.programPrice);
+    setReferencePriceInput(existing?.referencePrice ?? currentProduct.referencePrice);
+    setFlashSalePriceInput(flashSalePrices[currentProduct.id] || '');
+    setLivestreamPriceInput(livestreamPrices[currentProduct.id] || '');
+  }, [isOpen, currentProduct, customPrices, flashSalePrices, livestreamPrices]);
 
   if (!isOpen || !currentProduct) return null;
 
-  const hasCustomPrice = !!customPrices[currentProduct.id];
+  const hasCustomPrice = Boolean(
+    customPrices[currentProduct.id] ||
+      flashSalePrices[currentProduct.id] ||
+      livestreamPrices[currentProduct.id]
+  );
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    onSavePrice(currentProduct.id, {
-      programPrice: programPriceInput.trim(),
-      referencePrice: referencePriceInput.trim(),
-    });
-    if (onSaveFlashSalePrice) {
-      onSaveFlashSalePrice(currentProduct.id, flashSalePriceInput.trim());
+    setIsSaving(true);
+    try {
+      const nextPrice: CustomPrice = {
+        programPrice: programPriceInput.trim(),
+        referencePrice: referencePriceInput.trim(),
+      };
+      const nextFlash = flashSalePriceInput.trim();
+      const nextLive = livestreamPriceInput.trim();
+
+      if (onSaveAllPrices) {
+        await onSaveAllPrices({
+          productId: currentProduct.id,
+          price: nextPrice,
+          flashSalePrice: nextFlash,
+          livestreamPrice: nextLive,
+        });
+      } else {
+        await onSavePrice(currentProduct.id, nextPrice);
+        if (onSaveFlashSalePrice) {
+          await onSaveFlashSalePrice(currentProduct.id, nextFlash);
+        }
+        if (onSaveLivestreamPrice) {
+          await onSaveLivestreamPrice(currentProduct.id, nextLive);
+        }
+      }
+
+      setSuccessMsg(
+        `Đã lưu riêng Giá thường, Giá Flash Sale${nextFlash ? ` (${nextFlash})` : ''} và Giá Live${nextLive ? ` (${nextLive})` : ''} cho "${currentProduct.name}"!`
+      );
+      setTimeout(() => setSuccessMsg(''), 3500);
+    } finally {
+      setIsSaving(false);
     }
-    if (onSaveLivestreamPrice) {
-      onSaveLivestreamPrice(currentProduct.id, livestreamPriceInput.trim());
-    }
-    setSuccessMsg(`Đã cập nhật giá mới cho "${currentProduct.name}"!`);
-    setTimeout(() => setSuccessMsg(''), 3000);
   };
 
-  const handleReset = () => {
-    onResetPrice(currentProduct.id);
-    if (onSaveFlashSalePrice) {
-      onSaveFlashSalePrice(currentProduct.id, '');
+  const handleReset = async () => {
+    setIsSaving(true);
+    try {
+      if (onResetAllPrices) {
+        await onResetAllPrices(currentProduct.id);
+      } else {
+        await onResetPrice(currentProduct.id);
+        if (onSaveFlashSalePrice) {
+          await onSaveFlashSalePrice(currentProduct.id, '');
+        }
+        if (onSaveLivestreamPrice) {
+          await onSaveLivestreamPrice(currentProduct.id, '');
+        }
+      }
+      setProgramPriceInput(currentProduct.programPrice);
+      setReferencePriceInput(currentProduct.referencePrice);
+      setFlashSalePriceInput('');
+      setLivestreamPriceInput('');
+      setSuccessMsg(`Đã khôi phục giá gốc mặc định.`);
+      setTimeout(() => setSuccessMsg(''), 3000);
+    } finally {
+      setIsSaving(false);
     }
-    if (onSaveLivestreamPrice) {
-      onSaveLivestreamPrice(currentProduct.id, '');
-    }
-    setProgramPriceInput(currentProduct.programPrice);
-    setReferencePriceInput(currentProduct.referencePrice);
-    setFlashSalePriceInput('');
-    setLivestreamPriceInput('');
-    setSuccessMsg(`Đã khôi phục giá gốc mặc định.`);
-    setTimeout(() => setSuccessMsg(''), 3000);
   };
 
   const filteredProducts = catalog.filter((p) => {
@@ -289,15 +342,15 @@ export const ProductPriceModal: React.FC<ProductPriceModalProps> = ({
               )}
             </div>
 
-            {/* Live Preview Box */}
-            <div className="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200">
-              <span className="text-[11px] font-bold text-amber-900 block mb-2">
-                👁️ Xem trước hiển thị trên thẻ sản phẩm:
+            {/* Live Preview Box (3 separate price tiers) */}
+            <div className="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200 space-y-2.5">
+              <span className="text-[11px] font-bold text-amber-900 block">
+                👁️ Xem trước 3 mức giá riêng biệt khi lưu:
               </span>
               <div className="p-3 rounded-xl bg-white border border-rose-100 flex items-center justify-between gap-3 shadow-xs">
                 <div>
                   <span className="text-[10px] uppercase font-bold text-neutral-500 tracking-wider block">
-                    Giá chương trình:
+                    1. Giá sale thường (ngoài giờ):
                   </span>
                   <span className="text-base sm:text-lg font-extrabold text-rose-600 font-mono tabular-nums leading-tight">
                     {programPriceInput || currentProduct.programPrice}
@@ -311,23 +364,46 @@ export const ProductPriceModal: React.FC<ProductPriceModalProps> = ({
                   </span>
                 </div>
               </div>
+
+              {(onSaveAllPrices || onSaveFlashSalePrice || onSaveLivestreamPrice) && (
+                <div className="grid grid-cols-2 gap-2 text-xs">
+                  <div className="p-2 rounded-xl bg-white border border-orange-200">
+                    <div className="text-[10px] font-bold text-orange-700">
+                      2. Giá Flash Sale riêng:
+                    </div>
+                    <div className="font-mono font-extrabold text-orange-700 tabular-nums mt-0.5">
+                      {flashSalePriceInput.trim() || 'Chưa cài (dùng giá thường)'}
+                    </div>
+                  </div>
+                  <div className="p-2 rounded-xl bg-white border border-rose-200">
+                    <div className="text-[10px] font-bold text-rose-700">
+                      3. Giá Livestream riêng:
+                    </div>
+                    <div className="font-mono font-extrabold text-rose-700 tabular-nums mt-0.5">
+                      {livestreamPriceInput.trim() || 'Chưa cài (dùng Flash/Thường)'}
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Actions */}
             <div className="flex items-center gap-2 pt-1">
               <button
                 type="submit"
-                className="flex-1 py-3 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs sm:text-sm shadow-sm transition-all cursor-pointer active:scale-98 flex items-center justify-center gap-1.5"
+                disabled={isSaving}
+                className="flex-1 py-3 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white font-bold text-xs sm:text-sm shadow-sm transition-all cursor-pointer active:scale-98 flex items-center justify-center gap-1.5"
               >
                 <Check className="w-4 h-4" />
-                <span>Lưu giá mới</span>
+                <span>{isSaving ? 'Đang lưu đồng bộ...' : 'Lưu tất cả mức giá'}</span>
               </button>
 
               {hasCustomPrice && (
                 <button
                   type="button"
+                  disabled={isSaving}
                   onClick={handleReset}
-                  className="py-3 px-3.5 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-neutral-700 font-semibold text-xs transition-all cursor-pointer flex items-center gap-1"
+                  className="py-3 px-3.5 rounded-xl bg-neutral-100 hover:bg-neutral-200 disabled:opacity-60 text-neutral-700 font-semibold text-xs transition-all cursor-pointer flex items-center gap-1"
                   title="Khôi phục giá mặc định ban đầu của sản phẩm"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />

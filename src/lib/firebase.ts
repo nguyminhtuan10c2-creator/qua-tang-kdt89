@@ -158,6 +158,13 @@ export interface MegaSaleCampaignConfig {
   earlyBirdSlots?: number;
 }
 
+export interface FlashSaleTimeSlot {
+  id: string;
+  startTime: string; // "HH:mm" e.g. "08:00"
+  endTime: string; // "HH:mm" e.g. "10:00"
+  enabled?: boolean;
+}
+
 export interface SiteDecorSettings {
   showCountdown?: boolean;
   activeSaleCampaignId?: string; // 'double_11' | 'black_friday' | 'double_12' | 'tet_holiday' | 'year_end' | 'daily_flash'
@@ -182,6 +189,8 @@ export interface SiteDecorSettings {
   showFlagshipDeals?: boolean; // Bật / Tắt khối Flash Sale đầu trang
   flagshipProductIds?: string[]; // Danh sách ID sản phẩm hiển thị trong khối Flash Sale (theo thứ tự)
   flashSaleEndTime?: string; // Thời gian kết thúc đếm ngược Flash Sale (ISO datetime hoặc rỗng = 23:59 hôm nay)
+  flashSaleScheduleMode?: 'daily_slots' | 'single_end' | 'always_today'; // Lịch chạy Flash Sale: nhiều khung giờ hàng ngày | 1 mốc kết thúc | cả ngày
+  flashSaleDailySlots?: FlashSaleTimeSlot[]; // Các khung giờ Flash Sale mỗi ngày (vd: 08:00-10:00, 12:00-13:00, 17:00-19:00)
   flashSalePrices?: Record<string, string>; // Giá Flash Sale tạm thời theo ID sản phẩm (hết giờ tự về giá sale thường)
   flashSalePricesEnabled?: boolean; // Bật/tắt áp dụng giá Flash Sale tạm thời
   livestreamMode?: boolean; // Legacy flag (kept for backwards compatibility)

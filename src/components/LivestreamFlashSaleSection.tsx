@@ -423,6 +423,8 @@ export const LivestreamFlashSaleSection: React.FC<LivestreamFlashSaleSectionProp
                   <span className="text-[11px] font-semibold text-white whitespace-nowrap">
                     {isFlashExpired
                       ? 'Đã hết giờ Flash Sale · Đang hiện giá thường'
+                      : flashWindowStatus.activeSlotLabel
+                      ? `Kết thúc khung ${flashWindowStatus.activeSlotLabel}`
                       : 'Kết thúc Flash Sale'}
                   </span>
                   {!isFlashExpired && (

@@ -279,6 +279,8 @@ export default function App() {
       if (
         prevFlash.isActive !== nextFlash.isActive ||
         prevFlash.isExpired !== nextFlash.isExpired ||
+        prevFlash.activeSlotLabel !== nextFlash.activeSlotLabel ||
+        prevFlash.nextSlotLabel !== nextFlash.nextSlotLabel ||
         prevLive.isActive !== nextLive.isActive ||
         prevLive.isExpired !== nextLive.isExpired
       ) {
@@ -287,24 +289,24 @@ export default function App() {
     };
 
     const timeouts: Array<ReturnType<typeof setTimeout>> = [];
-    const scheduleBoundary = (rawIso?: string) => {
-      const endMs = parseLivestreamEndMs(rawIso);
-      if (endMs !== null && endMs > Date.now()) {
-        const waitMs = Math.min(endMs - Date.now() + 80, 2147483647);
+    const scheduleBoundaryMs = (targetMs?: number | null) => {
+      const now = Date.now();
+      if (targetMs !== null && targetMs !== undefined && targetMs > now) {
+        const waitMs = Math.min(targetMs - now + 80, 2147483647);
         timeouts.push(setTimeout(() => setFlashSaleClockMs(Date.now()), waitMs));
       }
     };
 
-    const flashRawEnd =
-      decorSettings?.flashSaleEndTime !== undefined
-        ? decorSettings.flashSaleEndTime
-        : decorSettings?.livestreamEndTime;
-    scheduleBoundary(flashRawEnd);
+    const nextFlash = getFlashSaleWindowStatus(decorSettings, hiddenSections, Date.now());
+    scheduleBoundaryMs(nextFlash.targetEndMs);
+    scheduleBoundaryMs(nextFlash.nextStartMs);
+
     if (decorSettings?.livestreamActive === true) {
-      scheduleBoundary(decorSettings?.livestreamSessionEndTime);
+      const liveEndMs = parseLivestreamEndMs(decorSettings?.livestreamSessionEndTime);
+      scheduleBoundaryMs(liveEndMs);
     }
 
-    const periodicInterval = setInterval(syncClockIfWindowChanged, 30000);
+    const periodicInterval = setInterval(syncClockIfWindowChanged, 10000);
     window.addEventListener('focus', syncClockIfWindowChanged);
     return () => {
       timeouts.forEach((t) => clearTimeout(t));
@@ -353,7 +355,7 @@ export default function App() {
   }, [deletedProductIds, editedProducts, customProducts]);
 
   // Effective prices (applies temporary Flash Sale price while live/unexpired, reverts to regular sale price immediately on expiry)
-  const effectiveCustomPrices = useMemo(
+  const effectivePriceState = useMemo(
     () =>
       buildEffectiveCustomPrices({
         products: allProducts,
@@ -361,9 +363,11 @@ export default function App() {
         decorSettings,
         hiddenSections,
         nowMs: flashSaleClockMs,
-      }).effectivePrices,
+      }),
     [allProducts, customPrices, decorSettings, hiddenSections, flashSaleClockMs]
   );
+  const effectiveCustomPrices = effectivePriceState.effectivePrices;
+  const flashWindow = effectivePriceState.windowStatus;
 
   // Check if gift recipient selector is hidden either via hiddenSections or customTexts
   const isGiftRecipientHidden = useMemo(() => {
@@ -778,8 +782,9 @@ export default function App() {
           />
         )}
 
-        {/* 2.2. Khu Flash Sale (Tách biệt hoàn toàn với Livestream) */}
-        {decorSettings?.showFlagshipDeals !== false &&
+        {/* 2.2. Khu Flash Sale (Tách biệt hoàn toàn với Livestream & tự tắt khi hết khung giờ) */}
+        {flashWindow.isActive &&
+          decorSettings?.showFlagshipDeals !== false &&
           !hiddenSections.includes('flash_sale') &&
           flagshipDeals.length > 0 && (
             <LivestreamFlashSaleSection

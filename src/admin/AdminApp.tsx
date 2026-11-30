@@ -117,6 +117,8 @@ export default function AdminApp() {
   const [sheetsConnected, setSheetsConnected] = useState(false);
   const [sheetsEmail, setSheetsEmail] = useState<string | null>(null);
   const lastAutoSyncedSigRef = useRef<string>('');
+  const rawSettingsRef = useRef<Partial<SiteSettingsData>>(rawSettings);
+  rawSettingsRef.current = rawSettings;
 
   useEffect(() => {
     document.title = 'Quản trị Kho Điện Tử KDT-89';
@@ -288,8 +290,20 @@ export default function AdminApp() {
 
   // Handlers
   const persistSettings = async (patch: Partial<SiteSettingsData>) => {
-    setRawSettings((prev) => ({ ...prev, ...patch }));
-    await saveSiteSettingsToFirestore(patch);
+    const latest = rawSettingsRef.current;
+    const mergedPatch: Partial<SiteSettingsData> = patch.decorSettings
+      ? {
+          ...patch,
+          decorSettings: {
+            ...(latest.decorSettings || {}),
+            ...patch.decorSettings,
+          },
+        }
+      : patch;
+    const nextState = { ...latest, ...mergedPatch };
+    rawSettingsRef.current = nextState;
+    setRawSettings(nextState);
+    await saveSiteSettingsToFirestore(mergedPatch);
   };
 
   const openShowcaseTab = (tab: 'flash_sale' | 'livestream' = 'flash_sale') => {
@@ -763,8 +777,54 @@ export default function AdminApp() {
         onResetPrice={handleResetCustomPrice}
         productsList={resolvedProducts.filter((p) => !p.isDeleted)}
         flashSalePrices={decorSettings?.flashSalePrices || {}}
+        livestreamPrices={decorSettings?.livestreamPrices || {}}
+        onSaveAllPrices={async ({ productId, price, flashSalePrice, livestreamPrice }) => {
+          const latest = rawSettingsRef.current;
+          const nextCustomPrices = {
+            ...(latest.customPrices || {}),
+            [productId]: price,
+          };
+          const nextFlashMap = { ...(latest.decorSettings?.flashSalePrices || {}) };
+          if (flashSalePrice) {
+            nextFlashMap[productId] = flashSalePrice;
+          } else {
+            delete nextFlashMap[productId];
+          }
+          const nextLiveMap = { ...(latest.decorSettings?.livestreamPrices || {}) };
+          if (livestreamPrice) {
+            nextLiveMap[productId] = livestreamPrice;
+          } else {
+            delete nextLiveMap[productId];
+          }
+          await persistSettings({
+            customPrices: nextCustomPrices,
+            decorSettings: {
+              ...(latest.decorSettings || {}),
+              flashSalePrices: nextFlashMap,
+              livestreamPrices: nextLiveMap,
+            },
+          });
+        }}
+        onResetAllPrices={async (productId) => {
+          const latest = rawSettingsRef.current;
+          const nextCustomPrices = { ...(latest.customPrices || {}) };
+          delete nextCustomPrices[productId];
+          const nextFlashMap = { ...(latest.decorSettings?.flashSalePrices || {}) };
+          delete nextFlashMap[productId];
+          const nextLiveMap = { ...(latest.decorSettings?.livestreamPrices || {}) };
+          delete nextLiveMap[productId];
+          await persistSettings({
+            customPrices: nextCustomPrices,
+            decorSettings: {
+              ...(latest.decorSettings || {}),
+              flashSalePrices: nextFlashMap,
+              livestreamPrices: nextLiveMap,
+            },
+          });
+        }}
         onSaveFlashSalePrice={async (productId, flashPrice) => {
-          const nextFlashMap = { ...(decorSettings?.flashSalePrices || {}) };
+          const latest = rawSettingsRef.current;
+          const nextFlashMap = { ...(latest.decorSettings?.flashSalePrices || {}) };
           if (flashPrice) {
             nextFlashMap[productId] = flashPrice;
           } else {
@@ -772,14 +832,14 @@ export default function AdminApp() {
           }
           await persistSettings({
             decorSettings: {
-              ...decorSettings,
+              ...(latest.decorSettings || {}),
               flashSalePrices: nextFlashMap,
             },
           });
         }}
-        livestreamPrices={decorSettings?.livestreamPrices || {}}
         onSaveLivestreamPrice={async (productId, livePrice) => {
-          const nextLiveMap = { ...(decorSettings?.livestreamPrices || {}) };
+          const latest = rawSettingsRef.current;
+          const nextLiveMap = { ...(latest.decorSettings?.livestreamPrices || {}) };
           if (livePrice) {
             nextLiveMap[productId] = livePrice;
           } else {
@@ -787,7 +847,7 @@ export default function AdminApp() {
           }
           await persistSettings({
             decorSettings: {
-              ...decorSettings,
+              ...(latest.decorSettings || {}),
               livestreamPrices: nextLiveMap,
             },
           });
@@ -875,6 +935,8 @@ export default function AdminApp() {
           showFlagshipDeals,
           flagshipProductIds,
           flashSaleEndTime,
+          flashSaleScheduleMode,
+          flashSaleDailySlots,
           flashSalePrices,
           flashSalePricesEnabled,
           livestreamActive,
@@ -900,6 +962,8 @@ export default function AdminApp() {
               showFlagshipDeals,
               flagshipProductIds,
               flashSaleEndTime,
+              flashSaleScheduleMode,
+              flashSaleDailySlots,
               flashSalePrices,
               flashSalePricesEnabled,
               livestreamActive,

@@ -40,9 +40,11 @@ import {
 import {
   subscribeToSiteSettings,
   subscribeToCustomImages,
+  subscribeToInventory,
   testConnection,
   CategoryOverride,
   SiteDecorSettings,
+  InventoryRecord,
 } from './lib/firebase';
 import { resolveFlagshipDeals } from './lib/flagshipDeals';
 import {
@@ -258,6 +260,9 @@ export default function App() {
     }
   });
 
+  // Live warehouse inventory quantities synced from Firestore
+  const [inventoryMap, setInventoryMap] = useState<Record<string, InventoryRecord>>({});
+
   // Real-time clock tick for automatic Flash Sale -> regular price reversion on expiry
   // Only triggers a re-render when the Flash Sale window active state actually transitions
   const [flashSaleClockMs, setFlashSaleClockMs] = useState<number>(() => Date.now());
@@ -351,8 +356,25 @@ export default function App() {
       (cp) => !deletedProductIds.includes(cp.id)
     );
 
-    return [...list, ...validCustom];
-  }, [deletedProductIds, editedProducts, customProducts]);
+    return [...list, ...validCustom].map((p) => {
+      const inv = inventoryMap[p.id];
+      if (!inv) return p;
+      const qty = Math.max(0, Math.floor(inv.quantity));
+      const nextStatus =
+        qty === 0
+          ? 'Tạm hết hàng'
+          : p.stockStatus === 'Tạm hết hàng' ||
+            /^Sẵn kho:\s*\d+/i.test(p.stockStatus || '') ||
+            !p.stockStatus
+          ? `Sẵn kho: ${qty} cái`
+          : p.stockStatus;
+      return {
+        ...p,
+        stockCountNumber: qty,
+        stockStatus: nextStatus,
+      };
+    });
+  }, [deletedProductIds, editedProducts, customProducts, inventoryMap]);
 
   // Effective prices (applies temporary Flash Sale price while live/unexpired, reverts to regular sale price immediately on expiry)
   const effectivePriceState = useMemo(
@@ -540,9 +562,20 @@ export default function App() {
       }
     );
 
+    // 4. Real-time subscription to live product inventory quantities
+    const unsubscribeInventory = subscribeToInventory(
+      (map) => {
+        setInventoryMap(map);
+      },
+      (err) => {
+        console.warn('Real-time inventory sync status:', err);
+      }
+    );
+
     return () => {
       unsubscribeSettings();
       unsubscribeImages();
+      unsubscribeInventory();
     };
   }, []);
 
@@ -958,7 +991,11 @@ export default function App() {
       <OrderModal
         isOpen={isOrderModalOpen}
         onClose={() => setIsOrderModalOpen(false)}
-        singleProduct={orderSingleProduct}
+        singleProduct={
+          orderSingleProduct
+            ? allProducts.find((p) => p.id === orderSingleProduct.id) || orderSingleProduct
+            : null
+        }
         selectedProducts={orderModalSelectedProducts}
         selectedCombo={orderSelectedCombo}
         customPrices={effectiveCustomPrices}

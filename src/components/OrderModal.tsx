@@ -23,7 +23,7 @@ import {
   OrderItem,
   OrderPayload,
   StoredOrder,
-  submitOrderToFirestore,
+  submitOrderAndDeductInventory,
   updateOrderAddressInFirestore,
   sendOrderEmailNotification,
   ADMIN_NOTIFICATION_EMAIL,
@@ -169,6 +169,19 @@ export const OrderModal: React.FC<OrderModalProps> = ({
     [orderItems]
   );
 
+  const stockLimitMap = React.useMemo(() => {
+    const map: Record<string, number | undefined> = {};
+    if (singleProduct && typeof singleProduct.stockCountNumber === 'number') {
+      map[singleProduct.id] = Math.max(0, Math.floor(singleProduct.stockCountNumber));
+    }
+    selectedProducts.forEach((p) => {
+      if (typeof p.stockCountNumber === 'number') {
+        map[p.id] = Math.max(0, Math.floor(p.stockCountNumber));
+      }
+    });
+    return map;
+  }, [singleProduct, selectedProducts]);
+
   const wasOpenRef = React.useRef(false);
 
   // Initialize state ONLY when modal transitions from closed -> open
@@ -206,9 +219,15 @@ export const OrderModal: React.FC<OrderModalProps> = ({
 
     const initialQty: Record<string, number> = {};
     if (selectedCombo) initialQty[selectedCombo.id] = 1;
-    if (singleProduct) initialQty[singleProduct.id] = 1;
+    if (singleProduct) {
+      initialQty[singleProduct.id] =
+        typeof singleProduct.stockCountNumber === 'number' && singleProduct.stockCountNumber <= 0
+          ? 0
+          : 1;
+    }
     selectedProducts.forEach((p) => {
-      initialQty[p.id] = 1;
+      initialQty[p.id] =
+        typeof p.stockCountNumber === 'number' && p.stockCountNumber <= 0 ? 0 : 1;
     });
     setQuantities(initialQty);
 
@@ -332,7 +351,9 @@ export const OrderModal: React.FC<OrderModalProps> = ({
   const handleUpdateQty = (id: string, delta: number) => {
     setQuantities((prev) => {
       const curr = prev[id] ?? 1;
-      const next = Math.max(0, Math.min(20, curr + delta));
+      const maxAllowed =
+        typeof stockLimitMap[id] === 'number' ? Math.min(20, stockLimitMap[id]!) : 20;
+      const next = Math.max(0, Math.min(maxAllowed, curr + delta));
       return { ...prev, [id]: next };
     });
   };
@@ -419,7 +440,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
         status: 'Mới',
       };
 
-      const orderId = await submitOrderToFirestore(payload);
+      const { orderId, stockDeductions, createdAt } = await submitOrderAndDeductInventory(payload);
 
       if (selectedVoucher) {
         await recordVoucherRedemption(
@@ -433,9 +454,10 @@ export const OrderModal: React.FC<OrderModalProps> = ({
 
       const storedOrder: StoredOrder = {
         ...payload,
-        items: orderItems,
+        items: activeOrderItems,
         id: orderId,
-        createdAt: new Date().toISOString(),
+        createdAt,
+        ...(stockDeductions.length > 0 ? { stockDeductions } : {}),
       };
 
       // Silent background email notification, profile address enrichment & Google Sheet 24/7 webhook
@@ -587,24 +609,36 @@ export const OrderModal: React.FC<OrderModalProps> = ({
 
             {/* Compact Order Summary */}
             <div className="bg-neutral-50 rounded-2xl p-3.5 border border-neutral-200/80 space-y-2">
-              {completedOrder.items.map((item, idx) => (
-                <div key={idx} className="flex items-center justify-between gap-2.5 text-xs">
-                  <div className="flex items-center gap-2 min-w-0">
-                    {item.imageUrl && (
-                      <img
-                        src={item.imageUrl}
-                        alt={item.name}
-                        className="w-9 h-9 object-cover rounded-lg border border-neutral-200 shrink-0 bg-white"
-                      />
-                    )}
-                    <div className="min-w-0">
-                      <div className="font-bold text-neutral-900 truncate">{item.name}</div>
-                      <div className="text-[11px] text-neutral-500">Số lượng: x{item.quantity}</div>
+              {completedOrder.items.map((item, idx) => {
+                const deductInfo = completedOrder.stockDeductions?.find(
+                  (d) => d.productId === item.id
+                );
+                return (
+                  <div key={idx} className="flex items-center justify-between gap-2.5 text-xs">
+                    <div className="flex items-center gap-2 min-w-0">
+                      {item.imageUrl && (
+                        <img
+                          src={item.imageUrl}
+                          alt={item.name}
+                          className="w-9 h-9 object-cover rounded-lg border border-neutral-200 shrink-0 bg-white"
+                        />
+                      )}
+                      <div className="min-w-0">
+                        <div className="font-bold text-neutral-900 truncate">{item.name}</div>
+                        <div className="text-[11px] text-neutral-500 flex items-center gap-2 flex-wrap">
+                          <span>Số lượng: x{item.quantity}</span>
+                          {deductInfo && (
+                            <span className="text-emerald-700 font-semibold tabular-nums">
+                              · Tự động trừ kho -{deductInfo.deducted} (Còn {deductInfo.afterStock})
+                            </span>
+                          )}
+                        </div>
+                      </div>
                     </div>
+                    <div className="font-bold text-rose-700 shrink-0">{item.price}</div>
                   </div>
-                  <div className="font-bold text-rose-700 shrink-0">{item.price}</div>
-                </div>
-              ))}
+                );
+              })}
               <div className="pt-2 border-t border-neutral-200 flex justify-between items-center text-xs sm:text-sm font-bold">
                 <span className="text-neutral-700">Giá giữ suất 24h:</span>
                 <span className="text-rose-700 font-mono">{completedOrder.totalAmount}</span>
@@ -725,6 +759,9 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                 <div className="divide-y divide-neutral-200/80 max-h-36 overflow-y-auto pr-1">
                   {orderItems.map((item) => {
                     const isZero = item.quantity === 0;
+                    const maxStock = stockLimitMap[item.id];
+                    const isOutOfStock = typeof maxStock === 'number' && maxStock <= 0;
+                    const atMaxStock = typeof maxStock === 'number' && item.quantity >= maxStock;
                     return (
                       <div
                         key={item.id}
@@ -748,9 +785,22 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                             <h4 className="text-xs sm:text-sm font-bold text-neutral-900 truncate">
                               {item.name}
                             </h4>
-                            <div className="text-xs font-bold text-rose-600 tabular-nums flex items-center gap-1.5">
+                            <div className="text-xs font-bold text-rose-600 tabular-nums flex items-center gap-1.5 flex-wrap">
                               <span>{item.price}</span>
-                              {isZero && (
+                              {typeof maxStock === 'number' && (
+                                <span
+                                  className={`text-[10px] font-sans font-semibold ${
+                                    isOutOfStock
+                                      ? 'text-rose-700'
+                                      : maxStock <= 3
+                                      ? 'text-amber-700'
+                                      : 'text-emerald-700'
+                                  }`}
+                                >
+                                  {isOutOfStock ? '· Hết hàng' : `· Kho còn ${maxStock}`}
+                                </span>
+                              )}
+                              {isZero && !isOutOfStock && (
                                 <span className="text-[10px] font-sans font-semibold text-neutral-500">
                                   (Đã bỏ chọn)
                                 </span>
@@ -775,8 +825,9 @@ export const OrderModal: React.FC<OrderModalProps> = ({
                           <button
                             type="button"
                             onClick={() => handleUpdateQty(item.id, 1)}
+                            disabled={atMaxStock}
                             aria-label="Tăng số lượng"
-                            className="w-6 h-6 rounded flex items-center justify-center text-neutral-600 hover:bg-neutral-100 transition-colors cursor-pointer"
+                            className="w-6 h-6 rounded flex items-center justify-center text-neutral-600 hover:bg-neutral-100 disabled:opacity-30 transition-colors cursor-pointer disabled:cursor-default"
                           >
                             <Plus className="w-3 h-3" />
                           </button>

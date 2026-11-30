@@ -24,11 +24,18 @@ import {
   subscribeToOrders,
   subscribeToCustomers,
   subscribeToLeads,
+  subscribeToInventory,
+  subscribeToInventoryLogs,
+  seedInitialInventoryIfMissing,
+  commitStockImportBatch,
+  restoreOrderInventoryInFirestore,
   SiteSettingsData,
   SiteDecorSettings,
   CategoryOverride,
   StoredOrder,
   StoredLead,
+  InventoryRecord,
+  InventoryLogRecord,
 } from '../lib/firebase';
 import type { CustomerAccount } from '../data/vouchers';
 import { CATEGORIES, ProductItem, CategoryItem } from '../data/products';
@@ -52,6 +59,7 @@ import { HeroSlidesModal } from './HeroSlidesModal';
 import { GoogleSheetsSyncModal } from './GoogleSheetsSyncModal';
 import { LegacyRecoveryModal } from './LegacyRecoveryModal';
 import { ShippingSettingsModal } from './ShippingSettingsModal';
+import { StockImportModal } from './StockImportModal';
 import {
   initSheetsAuthListener,
   getSheetsAccessToken,
@@ -90,6 +98,10 @@ export default function AdminApp() {
   const [customersLoading, setCustomersLoading] = useState(true);
   const [customersError, setCustomersError] = useState<string | null>(null);
   const [leads, setLeads] = useState<StoredLead[]>([]);
+  const [inventoryMap, setInventoryMap] = useState<Record<string, InventoryRecord>>({});
+  const [inventoryLoaded, setInventoryLoaded] = useState(false);
+  const [inventoryLogs, setInventoryLogs] = useState<InventoryLogRecord[]>([]);
+  const hasSeededInventoryRef = useRef(false);
 
   // Sub-modals inside /admin
   const [isProductFormOpen, setIsProductFormOpen] = useState(false);
@@ -98,6 +110,9 @@ export default function AdminApp() {
 
   const [isPriceModalOpen, setIsPriceModalOpen] = useState(false);
   const [priceModalTarget, setPriceModalTarget] = useState<ProductItem | null>(null);
+  const [priceModalFocusSection, setPriceModalFocusSection] = useState<
+    'program' | 'flash_sale' | 'livestream' | undefined
+  >(undefined);
 
   const [isImageModalOpen, setIsImageModalOpen] = useState(false);
   const [imageModalTarget, setImageModalTarget] = useState<any>(null);
@@ -114,6 +129,8 @@ export default function AdminApp() {
   const [isSheetsModalOpen, setIsSheetsModalOpen] = useState(false);
   const [isLegacyRecoveryOpen, setIsLegacyRecoveryOpen] = useState(false);
   const [isShippingSettingsOpen, setIsShippingSettingsOpen] = useState(false);
+  const [isStockImportOpen, setIsStockImportOpen] = useState(false);
+  const [stockImportFilter, setStockImportFilter] = useState<'all' | 'low' | 'out'>('all');
   const [sheetsConnected, setSheetsConnected] = useState(false);
   const [sheetsEmail, setSheetsEmail] = useState<string | null>(null);
   const lastAutoSyncedSigRef = useRef<string>('');
@@ -195,12 +212,30 @@ export default function AdminApp() {
       (err) => console.warn('Admin leads sync error:', err)
     );
 
+    const unsubInventory = subscribeToInventory(
+      (map) => {
+        setInventoryMap(map);
+        setInventoryLoaded(true);
+      },
+      (err) => {
+        console.warn('Admin inventory sync error:', err);
+        setInventoryLoaded(true);
+      }
+    );
+
+    const unsubInventoryLogs = subscribeToInventoryLogs(
+      (list) => setInventoryLogs(list),
+      (err) => console.warn('Admin inventory logs sync error:', err)
+    );
+
     return () => {
       unsubSettings();
       unsubImages();
       unsubOrders();
       unsubCustomers();
       unsubLeads();
+      unsubInventory();
+      unsubInventoryLogs();
     };
   }, [isAuthorizedAdmin]);
 
@@ -275,7 +310,7 @@ export default function AdminApp() {
     return [...CATEGORIES, ...customOnly];
   }, [addedCategories]);
 
-  const resolvedProducts = useMemo(
+  const baseResolvedProducts = useMemo(
     () =>
       buildResolvedAdminProducts({
         editedProducts,
@@ -286,6 +321,39 @@ export default function AdminApp() {
         customImages,
       }),
     [editedProducts, customProducts, customPrices, hiddenProductIds, deletedProductIds, customImages]
+  );
+
+  // Seed missing inventory documents once when Admin connects
+  useEffect(() => {
+    if (!isAuthorizedAdmin || !inventoryLoaded || hasSeededInventoryRef.current) return;
+    if (baseResolvedProducts.length === 0) return;
+    hasSeededInventoryRef.current = true;
+    seedInitialInventoryIfMissing(baseResolvedProducts, inventoryMap).catch((err) =>
+      console.warn('Initial inventory seed warning:', err)
+    );
+  }, [isAuthorizedAdmin, inventoryLoaded, baseResolvedProducts, inventoryMap]);
+
+  const resolvedProducts = useMemo(
+    () =>
+      baseResolvedProducts.map((p) => {
+        const inv = inventoryMap[p.id];
+        if (!inv) return p;
+        const qty = Math.max(0, Math.floor(inv.quantity));
+        const nextStatus =
+          qty === 0
+            ? 'Tạm hết hàng'
+            : p.stockStatus === 'Tạm hết hàng' ||
+              /^Sẵn kho:\s*\d+/i.test(p.stockStatus || '') ||
+              !p.stockStatus
+            ? `Sẵn kho: ${qty} cái`
+            : p.stockStatus;
+        return {
+          ...p,
+          stockCountNumber: qty,
+          stockStatus: nextStatus,
+        };
+      }),
+    [baseResolvedProducts, inventoryMap]
   );
 
   // Handlers
@@ -364,6 +432,19 @@ export default function AdminApp() {
         });
       }
     }
+
+    if (typeof updatedProduct.stockCountNumber === 'number' && !Number.isNaN(updatedProduct.stockCountNumber)) {
+      await commitStockImportBatch([
+        {
+          productId: updatedProduct.id,
+          productName: updatedProduct.name,
+          mode: 'set',
+          amount: Math.max(0, Math.floor(updatedProduct.stockCountNumber)),
+          fallbackCurrentQty: inventoryMap[updatedProduct.id]?.quantity ?? 0,
+          note: productFormMode === 'add' ? 'Khởi tạo tồn kho sản phẩm mới' : 'Cập nhật từ form sản phẩm',
+        },
+      ]);
+    }
   };
 
   // Soft-delete only (never permanently erases built-in or custom data from backup)
@@ -411,6 +492,19 @@ export default function AdminApp() {
       await persistSettings({
         editedProducts: { ...editedProducts, [product.id]: nextOverride },
       });
+    }
+
+    if (typeof stockCountNumber === 'number' && !Number.isNaN(stockCountNumber)) {
+      await commitStockImportBatch([
+        {
+          productId: product.id,
+          productName: product.name,
+          mode: 'set',
+          amount: Math.max(0, Math.floor(stockCountNumber)),
+          fallbackCurrentQty: product.stockCountNumber ?? 0,
+          note: 'Cập nhật nhanh trong bảng sản phẩm',
+        },
+      ]);
     }
   };
 
@@ -608,6 +702,10 @@ export default function AdminApp() {
               livestreamActive={decorSettings?.livestreamActive === true}
               onToggleLivestreamActive={(next) => void handleToggleLivestreamActive(next)}
               onOpenLegacyRecovery={() => setIsLegacyRecoveryOpen(true)}
+              onOpenStockImport={(filter = 'all') => {
+                setStockImportFilter(filter);
+                setIsStockImportOpen(true);
+              }}
             />
           )}
 
@@ -628,6 +726,7 @@ export default function AdminApp() {
               }}
               onEditPrice={(prod) => {
                 setPriceModalTarget(prod);
+                setPriceModalFocusSection('program');
                 setIsPriceModalOpen(true);
               }}
               onEditImage={(prod) => {
@@ -640,6 +739,10 @@ export default function AdminApp() {
               onRestoreProduct={handleRestoreProduct}
               onGoImportExport={() => setActiveTab('import_export')}
               onOpenFlashSaleShowcase={() => openShowcaseTab('flash_sale')}
+              onOpenStockImport={(filter = 'all') => {
+                setStockImportFilter(filter);
+                setIsStockImportOpen(true);
+              }}
             />
           )}
 
@@ -699,6 +802,7 @@ export default function AdminApp() {
               autoSyncEnabled={Boolean(decorSettings?.googleSheetAutoSyncOnAdmin)}
               shippingConfig={decorSettings?.shippingConfig}
               onOpenGoogleSheetsModal={() => setIsSheetsModalOpen(true)}
+              onRestoreOrderStock={restoreOrderInventoryInFirestore}
               onSyncSheetsNow={async () => {
                 const token = getSheetsAccessToken();
                 const sheetId = decorSettings?.googleSheetId;
@@ -768,10 +872,142 @@ export default function AdminApp() {
         onDeleteProduct={handleSoftDeleteProduct}
       />
 
+      <ImageUpdateModal
+        isOpen={isImageModalOpen}
+        onClose={() => setIsImageModalOpen(false)}
+        targetProduct={imageModalTarget}
+        customImages={customImages}
+        onSaveImage={handleSaveCustomImage}
+        onResetImage={handleResetCustomImage}
+        productsList={resolvedProducts.filter((p) => !p.isDeleted)}
+      />
+
+      <SiteTextEditorModal
+        isOpen={isSiteTextOpen}
+        onClose={() => setIsSiteTextOpen(false)}
+        customTexts={customTexts}
+        customSeo={customSeo}
+        onSaveTexts={(newTexts, newSeo) =>
+          persistSettings({ customTexts: newTexts, customSeo: newSeo })
+        }
+        onResetTexts={() =>
+          persistSettings({ customTexts: DEFAULT_SITE_TEXTS, customSeo: DEFAULT_SITE_SEO })
+        }
+      />
+
+      <StoreDecorationModal
+        isOpen={isDecorOpen}
+        onClose={() => setIsDecorOpen(false)}
+        decorSettings={decorSettings}
+        isRecipientHidden={
+          hiddenSections.includes('gift_recipient') ||
+          customTexts.showGiftRecipient === 'false'
+        }
+        onSaveDecorSettings={(newSettings: SiteDecorSettings, hideRecipient?: boolean) => {
+          let nextHidden = hiddenSections;
+          if (typeof hideRecipient === 'boolean') {
+            if (hideRecipient && !hiddenSections.includes('gift_recipient')) {
+              nextHidden = [...hiddenSections, 'gift_recipient'];
+            } else if (!hideRecipient && hiddenSections.includes('gift_recipient')) {
+              nextHidden = hiddenSections.filter((s) => s !== 'gift_recipient');
+            }
+          }
+          persistSettings({ decorSettings: newSettings, hiddenSections: nextHidden });
+        }}
+        onResetDecorSettings={() =>
+          persistSettings({ decorSettings: DEFAULT_DECOR_SETTINGS })
+        }
+      />
+
+      <SectionVisibilityModal
+        isOpen={isSectionVisOpen}
+        onClose={() => setIsSectionVisOpen(false)}
+        hiddenSections={hiddenSections}
+        onToggleSection={(sectionId) => {
+          const exists = hiddenSections.includes(sectionId);
+          const next = exists
+            ? hiddenSections.filter((id) => id !== sectionId)
+            : [...hiddenSections, sectionId];
+          persistSettings({ hiddenSections: next });
+        }}
+        onShowAllSections={() => persistSettings({ hiddenSections: [] })}
+      />
+
+      <FlashSaleShowcaseModal
+        isOpen={isFlashSaleShowcaseOpen}
+        onClose={() => setIsFlashSaleShowcaseOpen(false)}
+        initialTab={showcaseInitialTab}
+        products={resolvedProducts}
+        categories={allCategories}
+        deletedCategoryIds={deletedCategoryIds}
+        customTexts={customTexts}
+        decorSettings={decorSettings}
+        onEditPrice={(prod, focusSection) => {
+          setPriceModalTarget(prod);
+          setPriceModalFocusSection(focusSection || 'flash_sale');
+          setIsPriceModalOpen(true);
+        }}
+        onSaveShowcase={async ({
+          flagshipBadge,
+          flagshipTitle,
+          flagshipHint,
+          showFlagshipDeals,
+          flagshipProductIds,
+          flashSaleEndTime,
+          flashSaleScheduleMode,
+          flashSaleDailySlots,
+          flashSalePrices,
+          flashSalePricesEnabled,
+          livestreamActive,
+          livestreamProductIds,
+          livestreamPrices,
+          livestreamSessionEndTime,
+          livestreamShowDealNumbers,
+          livestreamBadge,
+          livestreamTitle,
+          livestreamHint,
+          flashSaleTheme,
+          livestreamTheme,
+        }) => {
+          await persistSettings({
+            customTexts: {
+              ...customTexts,
+              flagshipBadge,
+              flagshipTitle,
+              flagshipHint,
+            },
+            decorSettings: {
+              ...decorSettings,
+              showFlagshipDeals,
+              flagshipProductIds,
+              flashSaleEndTime,
+              flashSaleScheduleMode,
+              flashSaleDailySlots,
+              flashSalePrices,
+              flashSalePricesEnabled,
+              livestreamActive,
+              livestreamProductIds,
+              livestreamPrices,
+              livestreamSessionEndTime,
+              livestreamShowDealNumbers,
+              livestreamBadge,
+              livestreamTitle,
+              livestreamHint,
+              flashSaleTheme,
+              livestreamTheme,
+            },
+          });
+        }}
+      />
+
       <ProductPriceModal
         isOpen={isPriceModalOpen}
-        onClose={() => setIsPriceModalOpen(false)}
+        onClose={() => {
+          setIsPriceModalOpen(false);
+          setPriceModalFocusSection(undefined);
+        }}
         targetProduct={priceModalTarget}
+        focusSection={priceModalFocusSection}
         customPrices={customPrices}
         onSavePrice={handleSaveCustomPrice}
         onResetPrice={handleResetCustomPrice}
@@ -854,131 +1090,13 @@ export default function AdminApp() {
         }}
       />
 
-      <ImageUpdateModal
-        isOpen={isImageModalOpen}
-        onClose={() => setIsImageModalOpen(false)}
-        targetProduct={imageModalTarget}
-        customImages={customImages}
-        onSaveImage={handleSaveCustomImage}
-        onResetImage={handleResetCustomImage}
-        productsList={resolvedProducts.filter((p) => !p.isDeleted)}
-      />
-
-      <SiteTextEditorModal
-        isOpen={isSiteTextOpen}
-        onClose={() => setIsSiteTextOpen(false)}
-        customTexts={customTexts}
-        customSeo={customSeo}
-        onSaveTexts={(newTexts, newSeo) =>
-          persistSettings({ customTexts: newTexts, customSeo: newSeo })
-        }
-        onResetTexts={() =>
-          persistSettings({ customTexts: DEFAULT_SITE_TEXTS, customSeo: DEFAULT_SITE_SEO })
-        }
-      />
-
-      <StoreDecorationModal
-        isOpen={isDecorOpen}
-        onClose={() => setIsDecorOpen(false)}
-        decorSettings={decorSettings}
-        isRecipientHidden={
-          hiddenSections.includes('gift_recipient') ||
-          customTexts.showGiftRecipient === 'false'
-        }
-        onSaveDecorSettings={(newSettings: SiteDecorSettings, hideRecipient?: boolean) => {
-          let nextHidden = hiddenSections;
-          if (typeof hideRecipient === 'boolean') {
-            if (hideRecipient && !hiddenSections.includes('gift_recipient')) {
-              nextHidden = [...hiddenSections, 'gift_recipient'];
-            } else if (!hideRecipient && hiddenSections.includes('gift_recipient')) {
-              nextHidden = hiddenSections.filter((s) => s !== 'gift_recipient');
-            }
-          }
-          persistSettings({ decorSettings: newSettings, hiddenSections: nextHidden });
-        }}
-        onResetDecorSettings={() =>
-          persistSettings({ decorSettings: DEFAULT_DECOR_SETTINGS })
-        }
-      />
-
-      <SectionVisibilityModal
-        isOpen={isSectionVisOpen}
-        onClose={() => setIsSectionVisOpen(false)}
-        hiddenSections={hiddenSections}
-        onToggleSection={(sectionId) => {
-          const exists = hiddenSections.includes(sectionId);
-          const next = exists
-            ? hiddenSections.filter((id) => id !== sectionId)
-            : [...hiddenSections, sectionId];
-          persistSettings({ hiddenSections: next });
-        }}
-        onShowAllSections={() => persistSettings({ hiddenSections: [] })}
-      />
-
-      <FlashSaleShowcaseModal
-        isOpen={isFlashSaleShowcaseOpen}
-        onClose={() => setIsFlashSaleShowcaseOpen(false)}
-        initialTab={showcaseInitialTab}
+      <StockImportModal
+        isOpen={isStockImportOpen}
+        onClose={() => setIsStockImportOpen(false)}
         products={resolvedProducts}
-        categories={allCategories}
-        deletedCategoryIds={deletedCategoryIds}
-        customTexts={customTexts}
-        decorSettings={decorSettings}
-        onEditPrice={(prod) => {
-          setPriceModalTarget(prod);
-          setIsPriceModalOpen(true);
-        }}
-        onSaveShowcase={async ({
-          flagshipBadge,
-          flagshipTitle,
-          flagshipHint,
-          showFlagshipDeals,
-          flagshipProductIds,
-          flashSaleEndTime,
-          flashSaleScheduleMode,
-          flashSaleDailySlots,
-          flashSalePrices,
-          flashSalePricesEnabled,
-          livestreamActive,
-          livestreamProductIds,
-          livestreamPrices,
-          livestreamSessionEndTime,
-          livestreamShowDealNumbers,
-          livestreamBadge,
-          livestreamTitle,
-          livestreamHint,
-          flashSaleTheme,
-          livestreamTheme,
-        }) => {
-          await persistSettings({
-            customTexts: {
-              ...customTexts,
-              flagshipBadge,
-              flagshipTitle,
-              flagshipHint,
-            },
-            decorSettings: {
-              ...decorSettings,
-              showFlagshipDeals,
-              flagshipProductIds,
-              flashSaleEndTime,
-              flashSaleScheduleMode,
-              flashSaleDailySlots,
-              flashSalePrices,
-              flashSalePricesEnabled,
-              livestreamActive,
-              livestreamProductIds,
-              livestreamPrices,
-              livestreamSessionEndTime,
-              livestreamShowDealNumbers,
-              livestreamBadge,
-              livestreamTitle,
-              livestreamHint,
-              flashSaleTheme,
-              livestreamTheme,
-            },
-          });
-        }}
+        inventoryLogs={inventoryLogs}
+        initialFilter={stockImportFilter}
+        onCommitImport={commitStockImportBatch}
       />
 
       <VoucherEditorModal

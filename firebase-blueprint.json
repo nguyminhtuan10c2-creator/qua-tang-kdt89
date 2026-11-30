@@ -214,6 +214,14 @@
           "enum": ["Mới", "Đã liên hệ", "Đang giao", "Hoàn thành", "Đã hủy"],
           "description": "Order processing status"
         },
+        "stockDeductions": {
+          "type": "array",
+          "description": "Automatic stock deductions recorded when order was placed"
+        },
+        "stockRestored": {
+          "type": "boolean",
+          "description": "Whether deducted inventory has been restored when order was cancelled"
+        },
         "createdAt": {
           "type": "string",
           "description": "Order creation ISO timestamp"
@@ -315,6 +323,104 @@
         "discountAmount",
         "usedAt"
       ]
+    },
+    "InventoryRecord": {
+      "title": "InventoryRecord",
+      "description": "Authoritative live stock quantity per product ID",
+      "type": "object",
+      "properties": {
+        "productId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Product ID matching catalog"
+        },
+        "quantity": {
+          "type": "number",
+          "description": "Current stock quantity in warehouse"
+        },
+        "updatedAt": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "ISO timestamp of last stock change"
+        },
+        "lastChangeNote": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Human-readable note for the latest stock change"
+        },
+        "lastOrderId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Order ID that triggered the latest automatic deduction"
+        }
+      },
+      "required": [
+        "productId",
+        "quantity",
+        "updatedAt"
+      ]
+    },
+    "InventoryLog": {
+      "title": "InventoryLog",
+      "description": "Audit log of stock imports, adjustments, order deductions, and cancellations",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Unique log document ID"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["import", "adjust", "order_deduct", "order_restore"],
+          "description": "Type of stock movement"
+        },
+        "productId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Product ID affected"
+        },
+        "productName": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Product name snapshot"
+        },
+        "delta": {
+          "type": "number",
+          "description": "Stock quantity change (+ for import/restore, - for order deduction)"
+        },
+        "beforeQty": {
+          "type": "number",
+          "description": "Quantity before change"
+        },
+        "afterQty": {
+          "type": "number",
+          "description": "Quantity after change"
+        },
+        "orderId": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Related order ID if triggered by an order"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Import or adjustment note"
+        },
+        "createdAt": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "ISO timestamp"
+        }
+      },
+      "required": [
+        "type",
+        "productId",
+        "delta",
+        "beforeQty",
+        "afterQty",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -341,6 +447,14 @@
     "/voucher_redemptions/{redemptionId}": {
       "schema": "VoucherRedemption",
       "description": "Voucher usage records enforcing 1 use per phone number"
+    },
+    "/inventory/{productId}": {
+      "schema": "InventoryRecord",
+      "description": "Live product stock quantities supporting atomic order deductions"
+    },
+    "/inventory_logs/{logId}": {
+      "schema": "InventoryLog",
+      "description": "Audit log of stock imports, adjustments, and order deductions"
     }
   }
 }

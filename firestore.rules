@@ -123,6 +123,8 @@ service cloud.firestore {
                'voucherDiscount',
                'note',
                'status',
+               'stockDeductions',
+               'stockRestored',
                'createdAt'
              ]) &&
              (!('id' in data) || (data.id is string && data.id.size() <= 128)) &&
@@ -138,7 +140,35 @@ service cloud.firestore {
              (!('appliedVoucher' in data) || (data.appliedVoucher is string && data.appliedVoucher.size() <= 50)) &&
              (!('voucherDiscount' in data) || (data.voucherDiscount is string && data.voucherDiscount.size() <= 50)) &&
              (!('note' in data) || (data.note is string && data.note.size() <= 1000)) &&
-             (!('status' in data) || (data.status is string && data.status in ['Mới', 'Đã liên hệ', 'Đang giao', 'Hoàn thành', 'Đã hủy']));
+             (!('status' in data) || (data.status is string && data.status in ['Mới', 'Đã liên hệ', 'Đang giao', 'Hoàn thành', 'Đã hủy'])) &&
+             (!('stockDeductions' in data) || (data.stockDeductions is list && data.stockDeductions.size() <= 30)) &&
+             (!('stockRestored' in data) || data.stockRestored is bool);
+    }
+
+    function isValidInventory(data, productId) {
+      return data.keys().hasAll(['productId', 'quantity', 'updatedAt']) &&
+             data.keys().hasOnly(['productId', 'quantity', 'updatedAt', 'lastChangeNote', 'lastOrderId']) &&
+             data.productId == productId &&
+             isValidId(productId) &&
+             data.quantity is int && data.quantity >= 0 && data.quantity <= 1000000 &&
+             data.updatedAt is string && data.updatedAt.size() <= 60 &&
+             (!('lastChangeNote' in data) || (data.lastChangeNote is string && data.lastChangeNote.size() <= 200)) &&
+             (!('lastOrderId' in data) || (data.lastOrderId is string && isValidId(data.lastOrderId)));
+    }
+
+    function isValidInventoryLog(data) {
+      return data.keys().hasAll(['type', 'productId', 'delta', 'beforeQty', 'afterQty', 'createdAt']) &&
+             data.keys().hasOnly(['id', 'type', 'productId', 'productName', 'delta', 'beforeQty', 'afterQty', 'orderId', 'note', 'createdAt']) &&
+             (!('id' in data) || (data.id is string && isValidId(data.id))) &&
+             data.type in ['import', 'adjust', 'order_deduct', 'order_restore'] &&
+             isValidId(data.productId) &&
+             (!('productName' in data) || (data.productName is string && data.productName.size() <= 200)) &&
+             data.delta is int && data.delta >= -100000 && data.delta <= 100000 &&
+             data.beforeQty is int && data.beforeQty >= 0 && data.beforeQty <= 1000000 &&
+             data.afterQty is int && data.afterQty >= 0 && data.afterQty <= 1000000 &&
+             (!('orderId' in data) || (data.orderId is string && isValidId(data.orderId))) &&
+             (!('note' in data) || (data.note is string && data.note.size() <= 300)) &&
+             data.createdAt is string && data.createdAt.size() <= 60;
     }
 
     function isValidCustomer(data) {
@@ -229,6 +259,48 @@ service cloud.firestore {
       allow get: if isValidId(redemptionId);
       allow list, update, delete: if isAdmin();
       allow create: if isValidId(redemptionId) && isValidVoucherRedemption(incoming());
+    }
+
+    // Live warehouse inventory per product:
+    // - Public storefront can read stock counts
+    // - Admin can create/update/delete stock counts
+    // - Guests can ONLY decrement stock atomically inside the exact same transaction creating a new order
+    match /inventory/{productId} {
+      allow get, list: if true;
+      allow create: if isAdmin() && isValidId(productId) && isValidInventory(incoming(), productId);
+      allow delete: if isAdmin() && isValidId(productId);
+      allow update: if isValidId(productId) && isValidInventory(incoming(), productId) && (
+        isAdmin() || (
+          incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'updatedAt', 'lastChangeNote', 'lastOrderId']) &&
+          existing().quantity is int &&
+          incoming().quantity >= 0 &&
+          incoming().quantity < existing().quantity &&
+          'lastOrderId' in incoming() &&
+          isValidId(incoming().lastOrderId) &&
+          !exists(/databases/$(database)/documents/orders/$(incoming().lastOrderId)) &&
+          existsAfter(/databases/$(database)/documents/orders/$(incoming().lastOrderId))
+        )
+      );
+    }
+
+    // Inventory audit logs:
+    // - Only verified admin can read/list/delete logs
+    // - Creation allowed for admin OR atomically alongside a new order deduction
+    match /inventory_logs/{logId} {
+      allow get, list: if isAdmin();
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(logId);
+      allow create: if isValidId(logId) && isValidInventoryLog(incoming()) && (
+        isAdmin() || (
+          incoming().type == 'order_deduct' &&
+          incoming().delta < 0 &&
+          incoming().afterQty == incoming().beforeQty + incoming().delta &&
+          'orderId' in incoming() &&
+          isValidId(incoming().orderId) &&
+          !exists(/databases/$(database)/documents/orders/$(incoming().orderId)) &&
+          existsAfter(/databases/$(database)/documents/orders/$(incoming().orderId))
+        )
+      );
     }
   }
 }

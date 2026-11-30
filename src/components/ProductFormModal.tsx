@@ -145,7 +145,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-neutral-900/70 backdrop-blur-xs overflow-y-auto">
+    <div className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-4 bg-neutral-900/70 backdrop-blur-xs overflow-y-auto">
       <div className="relative w-full max-w-2xl bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-neutral-200 overflow-hidden my-6 max-h-[92vh] flex flex-col">
         {/* Header */}
         <div className="p-4 sm:p-6 bg-gradient-to-r from-neutral-900 via-neutral-800 to-rose-950 text-white flex items-center justify-between shrink-0">
@@ -272,17 +272,40 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
             </div>
           </div>
 
-          {/* Kho sẵn & Bảo hành */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {/* Số lượng tồn kho, trạng thái & Bảo hành */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block text-xs font-bold text-neutral-800 mb-1">
-                Số lượng kho sẵn:
+                Số lượng nhập kho (SL):
+              </label>
+              <input
+                type="number"
+                min={0}
+                value={stockCountNumber !== undefined ? stockCountNumber : ''}
+                onChange={(e) => {
+                  const val = e.target.value.trim();
+                  if (val === '') {
+                    setStockCountNumber(undefined);
+                  } else {
+                    const num = Math.max(0, parseInt(val, 10) || 0);
+                    setStockCountNumber(num);
+                    setStockStatus(num === 0 ? 'Tạm hết hàng' : `Sẵn kho: ${num} cái`);
+                  }
+                }}
+                placeholder="VD: 10"
+                className="w-full px-3.5 py-2 rounded-xl border border-neutral-300 text-sm font-bold font-mono tabular-nums text-neutral-900 outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-600"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-neutral-800 mb-1">
+                Nhãn trạng thái kho:
               </label>
               <input
                 type="text"
                 value={stockStatus}
                 onChange={(e) => setStockStatus(e.target.value)}
-                placeholder="VD: Sẵn kho: 10 bộ"
+                placeholder="VD: Sẵn kho: 10 cái"
                 className="w-full px-3.5 py-2 rounded-xl border border-neutral-300 text-sm font-medium text-neutral-900 outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-600"
               />
             </div>

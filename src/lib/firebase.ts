@@ -25,6 +25,9 @@ import {
   onSnapshot,
   query,
   orderBy,
+  limit,
+  runTransaction,
+  writeBatch,
   Firestore,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
@@ -801,6 +804,36 @@ export interface OrderItem {
   imageUrl?: string;
 }
 
+export interface OrderStockDeduction {
+  productId: string;
+  name: string;
+  orderedQty: number;
+  beforeStock: number;
+  afterStock: number;
+  deducted: number;
+}
+
+export interface InventoryRecord {
+  productId: string;
+  quantity: number;
+  updatedAt: string;
+  lastChangeNote?: string;
+  lastOrderId?: string;
+}
+
+export interface InventoryLogRecord {
+  id: string;
+  type: 'import' | 'adjust' | 'order_deduct' | 'order_restore';
+  productId: string;
+  productName?: string;
+  delta: number;
+  beforeQty: number;
+  afterQty: number;
+  orderId?: string;
+  note?: string;
+  createdAt: string;
+}
+
 export interface OrderPayload {
   customerName: string;
   phoneNumber: string;
@@ -814,6 +847,8 @@ export interface OrderPayload {
   voucherDiscount?: string;
   note?: string;
   status?: 'Mới' | 'Đã liên hệ' | 'Đang giao' | 'Hoàn thành' | 'Đã hủy';
+  stockDeductions?: OrderStockDeduction[];
+  stockRestored?: boolean;
 }
 
 export interface StoredOrder extends OrderPayload {
@@ -823,7 +858,7 @@ export interface StoredOrder extends OrderPayload {
 
 
 /**
- * Submit order to Firestore
+ * Submit order to Firestore (legacy non-inventory fallback)
  */
 export async function submitOrderToFirestore(order: OrderPayload): Promise<string> {
   const id = `kdt_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
@@ -844,6 +879,129 @@ export async function submitOrderToFirestore(order: OrderPayload): Promise<strin
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, path);
     return id;
+  }
+}
+
+/**
+ * Submit order and automatically deduct product inventory atomically inside a Firestore transaction.
+ */
+export async function submitOrderAndDeductInventory(
+  order: OrderPayload
+): Promise<{ orderId: string; stockDeductions: OrderStockDeduction[]; createdAt: string }> {
+  const orderId = `kdt_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+  const nowIso = new Date().toISOString();
+  const orderRef = doc(db, 'orders', orderId);
+
+  // Group item quantities by productId so each inventory doc is read/updated once
+  const grouped = new Map<string, { name: string; qty: number }>();
+  for (const item of order.items) {
+    if (!item.id || item.quantity <= 0) continue;
+    const prev = grouped.get(item.id);
+    if (prev) {
+      prev.qty += item.quantity;
+    } else {
+      grouped.set(item.id, { name: item.name, qty: item.quantity });
+    }
+  }
+
+  try {
+    const stockDeductions = await runTransaction(db, async (tx) => {
+      const entries = Array.from(grouped.entries());
+      const invSnaps = await Promise.all(
+        entries.map(([pid]) => tx.get(doc(db, 'inventory', pid)))
+      );
+
+      const deductions: OrderStockDeduction[] = [];
+      const pendingInvWrites: Array<{
+        pid: string;
+        name: string;
+        orderedQty: number;
+        beforeQty: number;
+        afterQty: number;
+      }> = [];
+
+      entries.forEach(([pid, info], idx) => {
+        const snap = invSnaps[idx];
+        if (!snap.exists()) return;
+        const data = snap.data() as InventoryRecord;
+        const beforeQty = Math.max(0, Math.floor(Number(data.quantity) || 0));
+        if (info.qty > beforeQty) {
+          if (beforeQty === 0) {
+            throw new Error(
+              `Sản phẩm "${info.name}" hiện đã hết hàng trong kho. Vui lòng bỏ chọn hoặc nhắn Zalo 0397.017.013 để sale kiểm tra lô mới.`
+            );
+          }
+          throw new Error(
+            `Sản phẩm "${info.name}" trong kho chỉ còn ${beforeQty} cái (bạn đang đặt ${info.qty}). Vui lòng giảm số lượng.`
+          );
+        }
+        const afterQty = beforeQty - info.qty;
+        deductions.push({
+          productId: pid,
+          name: info.name.slice(0, 140),
+          orderedQty: info.qty,
+          beforeStock: beforeQty,
+          afterStock: afterQty,
+          deducted: info.qty,
+        });
+        pendingInvWrites.push({
+          pid,
+          name: info.name,
+          orderedQty: info.qty,
+          beforeQty,
+          afterQty,
+        });
+      });
+
+      const payload: StoredOrder = stripUndefinedDeep({
+        ...order,
+        id: orderId,
+        paymentMethod: order.paymentMethod || 'Thanh toán khi nhận hàng & kiểm tra (COD)',
+        status: order.status || 'Mới',
+        ...(deductions.length > 0 ? { stockDeductions: deductions } : {}),
+        createdAt: nowIso,
+      });
+
+      tx.set(orderRef, payload);
+
+      pendingInvWrites.forEach((w, idx) => {
+        const invRef = doc(db, 'inventory', w.pid);
+        const invUpdate: InventoryRecord = {
+          productId: w.pid,
+          quantity: w.afterQty,
+          updatedAt: nowIso,
+          lastChangeNote: `Đơn ${orderId} (-${w.orderedQty})`.slice(0, 200),
+          lastOrderId: orderId,
+        };
+        tx.update(invRef, invUpdate as Record<string, any>);
+
+        const logId = `log_${Date.now()}_${idx}_${Math.random().toString(36).substring(2, 6)}`;
+        const logPayload: InventoryLogRecord = stripUndefinedDeep({
+          id: logId,
+          type: 'order_deduct',
+          productId: w.pid,
+          productName: w.name.slice(0, 200),
+          delta: -w.orderedQty,
+          beforeQty: w.beforeQty,
+          afterQty: w.afterQty,
+          orderId,
+          note: `Tự động trừ kho khi khách tạo đơn (${order.customerName})`.slice(0, 300),
+          createdAt: nowIso,
+        });
+        tx.set(doc(db, 'inventory_logs', logId), logPayload);
+      });
+
+      return deductions;
+    });
+
+    return { orderId, stockDeductions, createdAt: nowIso };
+  } catch (error: any) {
+    const msg = typeof error?.message === 'string' ? error.message : '';
+    if (msg.includes('chỉ còn') || msg.includes('đã hết hàng')) {
+      throw error;
+    }
+    handleFirestoreError(error, OperationType.CREATE, `orders/${orderId}`);
+    return { orderId, stockDeductions: [], createdAt: nowIso };
   }
 }
 
@@ -1362,6 +1520,235 @@ export function subscribeToCustomers(
     }
   );
 }
+
+/* =========================================================================
+   WAREHOUSE INVENTORY & AUDIT LOGS
+   Quản lý tồn kho sản phẩm, nhập kho hàng loạt, trừ kho tự động & hoàn kho
+   ========================================================================= */
+
+export function subscribeToInventory(
+  onUpdate: (inventory: Record<string, InventoryRecord>) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const colRef = collection(db, 'inventory');
+  return onSnapshot(
+    colRef,
+    (snapshot) => {
+      const map: Record<string, InventoryRecord> = {};
+      snapshot.forEach((snap) => {
+        const data = snap.data() as InventoryRecord;
+        if (data && typeof data.quantity === 'number') {
+          map[snap.id] = { ...data, productId: snap.id };
+        }
+      });
+      onUpdate(map);
+    },
+    (error) => {
+      if (isFirestoreQuotaError(error)) {
+        console.warn('Firestore quota reached on inventory.');
+        if (onError) onError(error);
+        return;
+      }
+      console.warn('Inventory sync warning:', error);
+      if (onError) onError(error);
+    }
+  );
+}
+
+export function subscribeToInventoryLogs(
+  onUpdate: (logs: InventoryLogRecord[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const colRef = collection(db, 'inventory_logs');
+  const q = query(colRef, orderBy('createdAt', 'desc'), limit(120));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: InventoryLogRecord[] = [];
+      snapshot.forEach((snap) => {
+        list.push({ ...snap.data(), id: snap.id } as InventoryLogRecord);
+      });
+      onUpdate(list);
+    },
+    (error) => {
+      console.warn('Inventory logs sync warning:', error);
+      if (onError) onError(error);
+    }
+  );
+}
+
+/**
+ * Admin: Seed missing inventory docs from catalog initial stockCountNumber (idempotent, batched).
+ */
+export async function seedInitialInventoryIfMissing(
+  products: Array<{ id: string; stockCountNumber?: number }>,
+  existingInventory: Record<string, InventoryRecord>
+): Promise<number> {
+  const missing = products.filter(
+    (p) =>
+      p.id &&
+      typeof p.stockCountNumber === 'number' &&
+      !Number.isNaN(p.stockCountNumber) &&
+      !existingInventory[p.id]
+  );
+  if (missing.length === 0) return 0;
+
+  const nowIso = new Date().toISOString();
+  const batch = writeBatch(db);
+  for (const item of missing.slice(0, 400)) {
+    const qty = Math.max(0, Math.floor(item.stockCountNumber || 0));
+    const rec: InventoryRecord = {
+      productId: item.id,
+      quantity: qty,
+      updatedAt: nowIso,
+      lastChangeNote: 'Khởi tạo tồn kho ban đầu',
+    };
+    batch.set(doc(db, 'inventory', item.id), rec);
+  }
+  await batch.commit();
+  return missing.length;
+}
+
+export interface StockImportBatchItem {
+  productId: string;
+  productName: string;
+  mode: 'add' | 'set';
+  amount: number;
+  fallbackCurrentQty?: number;
+  note?: string;
+}
+
+/**
+ * Admin: Import or adjust stock quantities for one or multiple products atomically with audit logs.
+ */
+export async function commitStockImportBatch(
+  entries: StockImportBatchItem[]
+): Promise<Array<{ productId: string; beforeQty: number; afterQty: number; delta: number }>> {
+  const validEntries = entries.filter(
+    (e) => e.productId && Number.isFinite(e.amount) && e.amount >= 0
+  );
+  if (validEntries.length === 0) return [];
+
+  const nowIso = new Date().toISOString();
+
+  return runTransaction(db, async (tx) => {
+    const snaps = await Promise.all(
+      validEntries.map((e) => tx.get(doc(db, 'inventory', e.productId)))
+    );
+
+    const results: Array<{
+      productId: string;
+      beforeQty: number;
+      afterQty: number;
+      delta: number;
+    }> = [];
+
+    validEntries.forEach((entry, idx) => {
+      const snap = snaps[idx];
+      const existingData = snap.exists() ? (snap.data() as InventoryRecord) : null;
+      const beforeQty = existingData
+        ? Math.max(0, Math.floor(existingData.quantity))
+        : Math.max(0, Math.floor(entry.fallbackCurrentQty ?? 0));
+
+      const cleanAmount = Math.max(0, Math.floor(entry.amount));
+      const afterQty =
+        entry.mode === 'add'
+          ? Math.min(1_000_000, beforeQty + cleanAmount)
+          : Math.min(1_000_000, cleanAmount);
+      const delta = afterQty - beforeQty;
+
+      if (snap.exists() && delta === 0) {
+        return;
+      }
+
+      const noteText = (
+        entry.note?.trim() ||
+        (entry.mode === 'add' ? `Nhập thêm +${cleanAmount}` : `Cập nhật tồn kho = ${afterQty}`)
+      ).slice(0, 200);
+
+      const invPayload: InventoryRecord = {
+        productId: entry.productId,
+        quantity: afterQty,
+        updatedAt: nowIso,
+        lastChangeNote: noteText,
+      };
+      tx.set(doc(db, 'inventory', entry.productId), invPayload);
+
+      const logId = `log_${Date.now()}_${idx}_${Math.random().toString(36).substring(2, 6)}`;
+      const logPayload: InventoryLogRecord = stripUndefinedDeep({
+        id: logId,
+        type: entry.mode === 'add' ? 'import' : 'adjust',
+        productId: entry.productId,
+        productName: entry.productName.slice(0, 200),
+        delta,
+        beforeQty,
+        afterQty,
+        note: noteText.slice(0, 300),
+        createdAt: nowIso,
+      });
+      tx.set(doc(db, 'inventory_logs', logId), logPayload);
+
+      results.push({
+        productId: entry.productId,
+        beforeQty,
+        afterQty,
+        delta,
+      });
+    });
+
+    return results;
+  });
+}
+
+/**
+ * Admin: Restore deducted stock when an order is cancelled.
+ */
+export async function restoreOrderInventoryInFirestore(order: StoredOrder): Promise<void> {
+  const deductions = (order.stockDeductions || []).filter((d) => d.deducted > 0);
+  if (deductions.length === 0 || order.stockRestored) return;
+
+  const nowIso = new Date().toISOString();
+
+  await runTransaction(db, async (tx) => {
+    const invSnaps = await Promise.all(
+      deductions.map((d) => tx.get(doc(db, 'inventory', d.productId)))
+    );
+
+    deductions.forEach((d, idx) => {
+      const snap = invSnaps[idx];
+      const beforeQty = snap.exists()
+        ? Math.max(0, Math.floor((snap.data() as InventoryRecord).quantity || 0))
+        : 0;
+      const afterQty = Math.min(1_000_000, beforeQty + d.deducted);
+
+      const invPayload: InventoryRecord = {
+        productId: d.productId,
+        quantity: afterQty,
+        updatedAt: nowIso,
+        lastChangeNote: `Hoàn kho đơn hủy ${order.id} (+${d.deducted})`.slice(0, 200),
+      };
+      tx.set(doc(db, 'inventory', d.productId), invPayload);
+
+      const logId = `log_${Date.now()}_${idx}_${Math.random().toString(36).substring(2, 6)}`;
+      const logPayload: InventoryLogRecord = stripUndefinedDeep({
+        id: logId,
+        type: 'order_restore',
+        productId: d.productId,
+        productName: d.name.slice(0, 200),
+        delta: d.deducted,
+        beforeQty,
+        afterQty,
+        orderId: order.id,
+        note: `Hoàn kho do hủy đơn ${order.id}`.slice(0, 300),
+        createdAt: nowIso,
+      });
+      tx.set(doc(db, 'inventory_logs', logId), logPayload);
+    });
+
+    tx.update(doc(db, 'orders', order.id), { stockRestored: true });
+  });
+}
+
 
 
 

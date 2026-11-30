@@ -378,6 +378,22 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                 </div>
               </div>
             </div>
+          ) : typeof product.stockCountNumber === 'number' ? (
+            <div
+              className={`mt-1.5 text-[11px] font-semibold line-clamp-1 leading-snug tabular-nums ${
+                product.stockCountNumber === 0
+                  ? 'text-rose-600'
+                  : product.stockCountNumber <= 3
+                  ? 'text-amber-700'
+                  : 'text-emerald-700'
+              }`}
+            >
+              {product.stockCountNumber === 0
+                ? 'Tạm hết hàng (0 sp)'
+                : product.stockCountNumber <= 3
+                ? `Sắp hết · Còn ${product.stockCountNumber} sp`
+                : `✓ Còn ${product.stockCountNumber} sp sẵn kho`}
+            </div>
           ) : product.stockStatus ? (
             <div className="mt-1.5 text-[11px] text-emerald-700 font-medium line-clamp-2 leading-snug">
               ✓ {product.stockStatus}

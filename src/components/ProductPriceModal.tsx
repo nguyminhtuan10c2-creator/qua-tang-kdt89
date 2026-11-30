@@ -26,6 +26,7 @@ interface ProductPriceModalProps {
     livestreamPrice: string;
   }) => Promise<void>;
   onResetAllPrices?: (productId: string) => Promise<void>;
+  focusSection?: 'program' | 'flash_sale' | 'livestream';
 }
 
 export const ProductPriceModal: React.FC<ProductPriceModalProps> = ({
@@ -42,6 +43,7 @@ export const ProductPriceModal: React.FC<ProductPriceModalProps> = ({
   onSaveLivestreamPrice,
   onSaveAllPrices,
   onResetAllPrices,
+  focusSection,
 }) => {
   const catalog = productsList && productsList.length > 0 ? productsList : PRODUCTS;
   const [selectedProductId, setSelectedProductId] = useState<string>(
@@ -56,6 +58,8 @@ export const ProductPriceModal: React.FC<ProductPriceModalProps> = ({
   const [successMsg, setSuccessMsg] = useState<string>('');
 
   const lastInitKeyRef = useRef<string>('');
+  const flashInputRef = useRef<HTMLInputElement | null>(null);
+  const liveInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (isOpen && targetProduct) {
@@ -82,6 +86,32 @@ export const ProductPriceModal: React.FC<ProductPriceModalProps> = ({
     setFlashSalePriceInput(flashSalePrices[currentProduct.id] || '');
     setLivestreamPriceInput(livestreamPrices[currentProduct.id] || '');
   }, [isOpen, currentProduct, customPrices, flashSalePrices, livestreamPrices]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKey);
+    const focusTimer = setTimeout(() => {
+      const targetEl =
+        focusSection === 'livestream'
+          ? liveInputRef.current
+          : focusSection === 'flash_sale'
+          ? flashInputRef.current
+          : null;
+      if (targetEl) {
+        targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        targetEl.focus();
+      }
+    }, 80);
+    return () => {
+      window.removeEventListener('keydown', handleKey);
+      clearTimeout(focusTimer);
+    };
+  }, [isOpen, focusSection, onClose]);
 
   if (!isOpen || !currentProduct) return null;
 
@@ -163,8 +193,16 @@ export const ProductPriceModal: React.FC<ProductPriceModalProps> = ({
   });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/70 backdrop-blur-xs overflow-y-auto">
-      <div className="relative w-full max-w-xl bg-white rounded-3xl shadow-2xl border border-neutral-200 overflow-hidden my-4 max-h-[92vh] flex flex-col">
+    <div
+      className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-4 bg-black/70 backdrop-blur-xs overflow-y-auto"
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="relative w-full max-w-xl bg-white rounded-3xl shadow-2xl border border-neutral-200 overflow-hidden my-4 max-h-[92vh] flex flex-col"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Header */}
         <div className="bg-neutral-900 text-white px-5 py-4 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5">
@@ -280,8 +318,14 @@ export const ProductPriceModal: React.FC<ProductPriceModalProps> = ({
               </div>
 
               {/* Optional Temporary Flash Sale Price */}
-              {onSaveFlashSalePrice && (
-                <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200 space-y-1.5">
+              {(onSaveAllPrices || onSaveFlashSalePrice) && (
+                <div
+                  className={`p-3 rounded-xl border space-y-1.5 transition-all ${
+                    focusSection === 'flash_sale'
+                      ? 'bg-amber-50 border-amber-500 ring-2 ring-amber-400/40'
+                      : 'bg-amber-50/70 border-amber-200'
+                  }`}
+                >
                   <div className="flex items-center justify-between gap-2">
                     <label className="text-xs font-bold text-amber-950 flex items-center gap-1">
                       <Sparkles className="w-3.5 h-3.5 text-amber-600" />
@@ -298,6 +342,7 @@ export const ProductPriceModal: React.FC<ProductPriceModalProps> = ({
                     )}
                   </div>
                   <input
+                    ref={flashInputRef}
                     type="text"
                     value={flashSalePriceInput}
                     onChange={(e) => setFlashSalePriceInput(e.target.value)}
@@ -311,8 +356,14 @@ export const ProductPriceModal: React.FC<ProductPriceModalProps> = ({
               )}
 
               {/* Optional Livestream-only Price */}
-              {onSaveLivestreamPrice && (
-                <div className="p-3 rounded-xl bg-rose-50/70 border border-rose-200 space-y-1.5">
+              {(onSaveAllPrices || onSaveLivestreamPrice) && (
+                <div
+                  className={`p-3 rounded-xl border space-y-1.5 transition-all ${
+                    focusSection === 'livestream'
+                      ? 'bg-rose-50 border-rose-500 ring-2 ring-rose-400/40'
+                      : 'bg-rose-50/70 border-rose-200'
+                  }`}
+                >
                   <div className="flex items-center justify-between gap-2">
                     <label className="text-xs font-bold text-rose-950 flex items-center gap-1">
                       <Radio className="w-3.5 h-3.5 text-rose-600" />
@@ -329,6 +380,7 @@ export const ProductPriceModal: React.FC<ProductPriceModalProps> = ({
                     )}
                   </div>
                   <input
+                    ref={liveInputRef}
                     type="text"
                     value={livestreamPriceInput}
                     onChange={(e) => setLivestreamPriceInput(e.target.value)}

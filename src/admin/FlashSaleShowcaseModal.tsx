@@ -77,7 +77,10 @@ interface FlashSaleShowcaseModalProps {
     flashSaleTheme: SectionBgTheme;
     livestreamTheme: SectionBgTheme;
   }) => Promise<void>;
-  onEditPrice?: (product: ProductItem) => void;
+  onEditPrice?: (
+    product: ProductItem,
+    focusSection?: 'program' | 'flash_sale' | 'livestream'
+  ) => void;
 }
 
 const DEFAULT_FLASH_BADGE = 'Ưu đãi giá kho · Tự về giá thường khi hết giờ';
@@ -164,9 +167,21 @@ export const FlashSaleShowcaseModal: React.FC<FlashSaleShowcaseModalProps> = ({
     return validDefaults.length > 0 ? validDefaults : visibleIds.slice(0, 6);
   }, [activeProducts]);
 
+  const wasOpenRef = React.useRef(false);
+
   useEffect(() => {
-    if (isOpen) {
-      setActiveTab(initialTab);
+    if (!isOpen) {
+      wasOpenRef.current = false;
+      return;
+    }
+    if (wasOpenRef.current) {
+      // Sync live price maps when updated via ProductPriceModal without wiping unsaved edits
+      setFlashSalePricesMap(decorSettings?.flashSalePrices || {});
+      setLivestreamPricesMap(decorSettings?.livestreamPrices || {});
+      return;
+    }
+    wasOpenRef.current = true;
+    setActiveTab(initialTab);
 
       // Flash Sale init
       setBadgeText(customTexts.flagshipBadge || DEFAULT_FLASH_BADGE);
@@ -243,7 +258,6 @@ export const FlashSaleShowcaseModal: React.FC<FlashSaleShowcaseModalProps> = ({
       setSearchQuery('');
       setCategoryFilter('all');
       setSavedSuccess(false);
-    }
   }, [isOpen, initialTab, customTexts, decorSettings, activeProducts, resolveDefaultIds]);
 
   const isLiveTab = activeTab === 'livestream';
@@ -1376,8 +1390,14 @@ export const FlashSaleShowcaseModal: React.FC<FlashSaleShowcaseModalProps> = ({
                             {onEditPrice && (
                               <button
                                 type="button"
-                                onClick={() => onEditPrice(p)}
-                                title="Sửa giá gốc / sale thường sản phẩm này"
+                                onClick={() =>
+                                  onEditPrice(p, isLiveTab ? 'livestream' : 'flash_sale')
+                                }
+                                title={
+                                  isLiveTab
+                                    ? 'Mở bảng sửa chi tiết Giá thường / Flash Sale / Giá Live'
+                                    : 'Sửa giá gốc / sale thường / Flash Sale sản phẩm này'
+                                }
                                 className="p-1.5 rounded-md border border-slate-200 text-slate-600 hover:bg-slate-50 cursor-pointer"
                               >
                                 <Tag className="w-3.5 h-3.5" />

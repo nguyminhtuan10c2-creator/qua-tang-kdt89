@@ -12,6 +12,7 @@ import {
   Zap,
   DatabaseBackup,
   Radio,
+  PackagePlus,
 } from 'lucide-react';
 import type { ResolvedAdminProduct } from '../lib/productImportExport';
 import type { StoredOrder } from '../lib/firebase';
@@ -39,6 +40,7 @@ interface AdminDashboardProps {
   livestreamActive?: boolean;
   onToggleLivestreamActive?: (nextActive: boolean) => void;
   onOpenLegacyRecovery?: () => void;
+  onOpenStockImport?: (filter?: 'all' | 'low' | 'out') => void;
 }
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({
@@ -54,11 +56,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   livestreamActive = false,
   onToggleLivestreamActive,
   onOpenLegacyRecovery,
+  onOpenStockImport,
 }) => {
   const activeProducts = resolvedProducts.filter((p) => !p.isDeleted);
   const visibleProducts = activeProducts.filter((p) => !p.isHidden);
   const hiddenProducts = activeProducts.filter((p) => p.isHidden);
   const softDeletedProducts = resolvedProducts.filter((p) => p.isDeleted);
+  const outOfStockCount = activeProducts.filter((p) => (p.stockCountNumber ?? 0) === 0).length;
+  const lowStockCount = activeProducts.filter((p) => {
+    const qty = p.stockCountNumber ?? 0;
+    return qty > 0 && qty <= 3;
+  }).length;
 
   const builtInCount = activeProducts.filter((p) => p.sourceType === 'original').length;
   const editedOriginalCount = activeProducts.filter(
@@ -228,6 +236,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 </span>
                 <ArrowRight className="w-4 h-4 text-slate-400" />
               </button>
+
+              {onOpenStockImport && (
+                <button
+                  type="button"
+                  onClick={() => onOpenStockImport(outOfStockCount + lowStockCount > 0 ? 'low' : 'all')}
+                  className="w-full py-2.5 px-4 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-left flex items-center justify-between text-sm font-semibold text-emerald-900 transition-colors cursor-pointer"
+                >
+                  <span className="inline-flex items-center gap-2">
+                    <PackagePlus className="w-4 h-4 text-emerald-700 shrink-0" />
+                    <span>
+                      Nhập kho SL &amp; Lịch sử tồn
+                      {outOfStockCount + lowStockCount > 0
+                        ? ` (${outOfStockCount} hết · ${lowStockCount} sắp hết)`
+                        : ''}
+                    </span>
+                  </span>
+                  <ArrowRight className="w-4 h-4 text-emerald-700 shrink-0" />
+                </button>
+              )}
 
               <button
                 type="button"

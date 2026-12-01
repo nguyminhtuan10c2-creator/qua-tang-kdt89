@@ -169,6 +169,29 @@ export function isProductInPriceRange(
   return max >= minSlider && min <= maxSlider;
 }
 
+export function sortCategoriesByOrder<T extends { id: string }>(
+  categories: T[],
+  categoryOrder?: string[]
+): T[] {
+  if (!Array.isArray(categoryOrder) || categoryOrder.length === 0) {
+    return categories;
+  }
+  const orderMap = new Map<string, number>();
+  categoryOrder.forEach((id, idx) => {
+    if (!orderMap.has(id)) {
+      orderMap.set(id, idx);
+    }
+  });
+  return categories
+    .map((cat, origIdx) => ({ cat, origIdx }))
+    .sort((a, b) => {
+      const aPos = orderMap.has(a.cat.id) ? orderMap.get(a.cat.id)! : 10000 + a.origIdx;
+      const bPos = orderMap.has(b.cat.id) ? orderMap.get(b.cat.id)! : 10000 + b.origIdx;
+      return aPos - bPos;
+    })
+    .map((entry) => entry.cat);
+}
+
 export const CATEGORIES = [
   {
     id: 'rice_cooker_appliances',

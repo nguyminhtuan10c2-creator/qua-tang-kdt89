@@ -205,6 +205,7 @@ export interface SiteDecorSettings {
   megaSaleConfig?: MegaSaleCampaignConfig;
   flashSaleMode?: 'auto' | 'teaser' | 'live'; // 'auto': tự động theo ngày | 'teaser': đếm đến ngày sale | 'live': đang diễn ra flash sale ngay bây giờ
   showCatalogTimeSlots?: boolean; // Bật / Tắt thanh "Khuyến mãi online" & đồng hồ đếm ngược 23:59 trong Danh mục sản phẩm
+  categoryOrder?: string[]; // Thứ tự hiển thị các danh mục sản phẩm ngoài trang bán hàng
   showFlagshipDeals?: boolean; // Bật / Tắt khối Flash Sale đầu trang
   flagshipProductIds?: string[]; // Danh sách ID sản phẩm hiển thị trong khối Flash Sale (theo thứ tự)
   flashSaleEndTime?: string; // Thời gian kết thúc đếm ngược Flash Sale (ISO datetime hoặc rỗng = 23:59 hôm nay)

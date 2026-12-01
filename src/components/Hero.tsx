@@ -281,7 +281,12 @@ export const Hero: React.FC<HeroProps> = ({
     { id: 'air_conditioners', label: 'Máy lạnh', emoji: '❄️' },
     { id: 'water_heaters', label: 'Nước nóng', emoji: '🚿' },
     { id: 'kitchen_stoves', label: 'Bếp điện từ', emoji: '🍳' },
-  ].filter((chip) => !visibleCategoryIds || visibleCategoryIds.includes(chip.id));
+  ]
+    .filter((chip) => !visibleCategoryIds || visibleCategoryIds.includes(chip.id))
+    .sort((a, b) => {
+      if (!visibleCategoryIds) return 0;
+      return visibleCategoryIds.indexOf(a.id) - visibleCategoryIds.indexOf(b.id);
+    });
 
   const handleSlideClick = (action: HeroSlideAction) => {
     switch (action) {

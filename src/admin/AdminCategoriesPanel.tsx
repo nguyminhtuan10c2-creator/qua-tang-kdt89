@@ -7,6 +7,10 @@ import {
   Layers,
   Check,
   AlertCircle,
+  ArrowUp,
+  ArrowDown,
+  ArrowUpToLine,
+  GripVertical,
 } from 'lucide-react';
 import { CATEGORIES, CategoryItem } from '../data/products';
 import type { CategoryOverride } from '../lib/firebase';
@@ -17,6 +21,9 @@ interface AdminCategoriesPanelProps {
   resolvedProducts: ResolvedAdminProduct[];
   customCategories: Record<string, CategoryOverride>;
   deletedCategoryIds: string[];
+  hasCustomOrder?: boolean;
+  onReorderCategories?: (orderedIds: string[]) => void;
+  onResetCategoryOrder?: () => void;
   onAddCategory: (category: CategoryItem) => void;
   onDeleteCategory: (categoryId: string) => void;
   onRestoreCategory: (categoryId: string) => void;
@@ -29,6 +36,9 @@ export const AdminCategoriesPanel: React.FC<AdminCategoriesPanelProps> = ({
   resolvedProducts,
   customCategories,
   deletedCategoryIds,
+  hasCustomOrder = false,
+  onReorderCategories,
+  onResetCategoryOrder,
   onAddCategory,
   onDeleteCategory,
   onRestoreCategory,
@@ -44,6 +54,17 @@ export const AdminCategoriesPanel: React.FC<AdminCategoriesPanelProps> = ({
   const [editName, setEditName] = useState('');
   const [editSubTitle, setEditSubTitle] = useState('');
   const [editTagline, setEditTagline] = useState('');
+  const [draggedIdx, setDraggedIdx] = useState<number | null>(null);
+  const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
+
+  const moveCategory = (fromIdx: number, toIdx: number) => {
+    if (!onReorderCategories) return;
+    if (toIdx < 0 || toIdx >= allCategories.length || fromIdx === toIdx) return;
+    const ids = allCategories.map((c) => c.id);
+    const [moved] = ids.splice(fromIdx, 1);
+    ids.splice(toIdx, 0, moved);
+    onReorderCategories(ids);
+  };
 
   const handleAddSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -94,11 +115,24 @@ export const AdminCategoriesPanel: React.FC<AdminCategoriesPanelProps> = ({
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-xl font-bold text-slate-900">Quản lý danh mục</h2>
-        <p className="text-sm text-slate-500 mt-0.5">
-          Thêm mới, sửa tiêu đề / mô tả lắp đặt hoặc ẩn/khôi phục danh mục trên trang bán hàng.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-bold text-slate-900">Quản lý danh mục</h2>
+          <p className="text-sm text-slate-500 mt-0.5">
+            Sắp xếp thứ tự hiển thị (kéo thả hoặc bấm nút ↑ ↓), thêm mới, sửa tiêu đề hoặc ẩn/khôi phục danh mục.
+          </p>
+        </div>
+
+        {hasCustomOrder && onResetCategoryOrder && (
+          <button
+            type="button"
+            onClick={onResetCategoryOrder}
+            className="px-3.5 py-2 rounded-lg border border-amber-300 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold inline-flex items-center gap-1.5 self-start sm:self-auto cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span>Khôi phục thứ tự mặc định</span>
+          </button>
+        )}
       </div>
 
       {/* Add Category Form */}
@@ -175,10 +209,18 @@ export const AdminCategoriesPanel: React.FC<AdminCategoriesPanelProps> = ({
 
       {/* Categories Table */}
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+        {onReorderCategories && (
+          <div className="px-4 py-2.5 bg-sky-50 border-b border-sky-100 text-xs text-sky-900 flex items-center justify-between gap-2">
+            <span>
+              <strong>Mẹo sắp xếp:</strong> Bấm mũi tên <strong>↑ / ↓</strong> hoặc kéo thả biểu tượng ⋮⋮ để đổi thứ tự hiển thị các tab &amp; nhóm danh mục ngoài trang bán hàng.
+            </span>
+          </div>
+        )}
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-sm">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                <th className="py-3 px-3 w-28">Thứ tự</th>
                 <th className="py-3 px-4">Danh mục</th>
                 <th className="py-3 px-3">Số sản phẩm</th>
                 <th className="py-3 px-3">Trạng thái</th>
@@ -186,7 +228,7 @@ export const AdminCategoriesPanel: React.FC<AdminCategoriesPanelProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {allCategories.map((cat) => {
+              {allCategories.map((cat, idx) => {
                 const isDeleted = deletedCategoryIds.includes(cat.id);
                 const isBuiltIn = CATEGORIES.some((c) => c.id === cat.id);
                 const override = customCategories[cat.id];
@@ -195,9 +237,87 @@ export const AdminCategoriesPanel: React.FC<AdminCategoriesPanelProps> = ({
                 const activeProdCount = resolvedProducts.filter(
                   (p) => !p.isDeleted && p.category === cat.id
                 ).length;
+                const isDragging = draggedIdx === idx;
+                const isDragOver = dragOverIdx === idx && draggedIdx !== idx;
 
                 return (
-                  <tr key={cat.id} className={isDeleted ? 'opacity-60 bg-slate-50' : ''}>
+                  <tr
+                    key={cat.id}
+                    draggable={Boolean(onReorderCategories) && editingId !== cat.id}
+                    onDragStart={() => setDraggedIdx(idx)}
+                    onDragOver={(e) => {
+                      e.preventDefault();
+                      if (dragOverIdx !== idx) setDragOverIdx(idx);
+                    }}
+                    onDragLeave={() => {
+                      if (dragOverIdx === idx) setDragOverIdx(null);
+                    }}
+                    onDrop={(e) => {
+                      e.preventDefault();
+                      if (draggedIdx !== null && draggedIdx !== idx) {
+                        moveCategory(draggedIdx, idx);
+                      }
+                      setDraggedIdx(null);
+                      setDragOverIdx(null);
+                    }}
+                    onDragEnd={() => {
+                      setDraggedIdx(null);
+                      setDragOverIdx(null);
+                    }}
+                    className={`transition-colors ${
+                      isDeleted ? 'opacity-60 bg-slate-50' : ''
+                    } ${isDragging ? 'opacity-40 bg-sky-50' : ''} ${
+                      isDragOver ? 'border-t-2 border-t-rose-500 bg-rose-50/40' : ''
+                    }`}
+                  >
+                    <td className="py-3 px-3 whitespace-nowrap">
+                      <div className="flex items-center gap-1">
+                        {onReorderCategories && (
+                          <span
+                            className="p-1 text-slate-400 hover:text-slate-600 cursor-grab active:cursor-grabbing"
+                            title="Kéo thả để đổi vị trí"
+                          >
+                            <GripVertical className="w-4 h-4" />
+                          </span>
+                        )}
+                        <span className="w-6 h-6 rounded-md bg-slate-100 text-slate-700 font-mono text-xs font-bold inline-flex items-center justify-center">
+                          {idx + 1}
+                        </span>
+                        {onReorderCategories && (
+                          <div className="flex items-center gap-0.5 ml-1">
+                            <button
+                              type="button"
+                              disabled={idx === 0}
+                              onClick={() => moveCategory(idx, idx - 1)}
+                              className="p-1 rounded border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+                              title="Chuyển lên trên"
+                            >
+                              <ArrowUp className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={idx === allCategories.length - 1}
+                              onClick={() => moveCategory(idx, idx + 1)}
+                              className="p-1 rounded border border-slate-200 bg-white hover:bg-slate-100 text-slate-700 disabled:opacity-30 disabled:cursor-not-allowed cursor-pointer"
+                              title="Chuyển xuống dưới"
+                            >
+                              <ArrowDown className="w-3.5 h-3.5" />
+                            </button>
+                            {idx > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => moveCategory(idx, 0)}
+                                className="p-1 rounded border border-slate-200 bg-white hover:bg-rose-50 text-rose-600 cursor-pointer"
+                                title="Đưa lên vị trí #1"
+                              >
+                                <ArrowUpToLine className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    </td>
+
                     <td className="py-3 px-4">
                       {editingId === cat.id ? (
                         <div className="space-y-2 max-w-lg">
@@ -319,3 +439,4 @@ export const AdminCategoriesPanel: React.FC<AdminCategoriesPanelProps> = ({
     </div>
   );
 };
+

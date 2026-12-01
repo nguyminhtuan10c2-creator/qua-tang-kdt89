@@ -264,7 +264,7 @@ export const FlashSaleTimeSlots: React.FC<FlashSaleTimeSlotsProps> = ({
     if (onSelectSlot) onSelectSlot(slot);
   };
 
-  // Category Deal Tabs (only keep tabs that actually exist in availableCategoryIds)
+  // Category Deal Tabs (only keep tabs that actually exist in availableCategoryIds, sorted by category order)
   const dealCategoryTabs = useMemo(() => {
     const allTabs = [
       { id: 'flash_deal', label: 'FLASH SALE GIÁ SỐC', isHot: true, alwaysShow: true },
@@ -277,7 +277,14 @@ export const FlashSaleTimeSlots: React.FC<FlashSaleTimeSlotsProps> = ({
       { id: 'air_conditioners', label: 'Máy lạnh' },
     ];
     if (!availableCategoryIds) return allTabs;
-    return allTabs.filter((t) => t.alwaysShow || availableCategoryIds.includes(t.id));
+    return allTabs
+      .filter((t) => t.alwaysShow || availableCategoryIds.includes(t.id))
+      .sort((a, b) => {
+        if (a.alwaysShow && b.alwaysShow) return 0;
+        if (a.alwaysShow) return -1;
+        if (b.alwaysShow) return 1;
+        return availableCategoryIds.indexOf(a.id) - availableCategoryIds.indexOf(b.id);
+      });
   }, [availableCategoryIds]);
 
   return (

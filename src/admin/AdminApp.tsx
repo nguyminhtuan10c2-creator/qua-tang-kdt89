@@ -38,7 +38,7 @@ import {
   InventoryLogRecord,
 } from '../lib/firebase';
 import type { CustomerAccount } from '../data/vouchers';
-import { CATEGORIES, ProductItem, CategoryItem } from '../data/products';
+import { CATEGORIES, ProductItem, CategoryItem, sortCategoriesByOrder } from '../data/products';
 import { buildResolvedAdminProducts, ResolvedAdminProduct } from '../lib/productImportExport';
 import { DEFAULT_SITE_TEXTS, DEFAULT_SITE_SEO, SiteTextEditorModal } from '../components/SiteTextEditorModal';
 import { DEFAULT_DECOR_SETTINGS, StoreDecorationModal } from '../components/StoreDecorationModal';
@@ -328,8 +328,11 @@ export default function AdminApp() {
     const customOnly = addedCategories.filter(
       (ac) => !CATEGORIES.some((c) => c.id === ac.id)
     );
-    return [...CATEGORIES, ...customOnly];
-  }, [addedCategories]);
+    return sortCategoriesByOrder(
+      [...CATEGORIES, ...customOnly],
+      decorSettings?.categoryOrder
+    );
+  }, [addedCategories, decorSettings?.categoryOrder]);
 
   const baseResolvedProducts = useMemo(
     () =>
@@ -844,6 +847,23 @@ export default function AdminApp() {
               resolvedProducts={resolvedProducts}
               customCategories={customCategories}
               deletedCategoryIds={deletedCategoryIds}
+              hasCustomOrder={
+                Array.isArray(decorSettings?.categoryOrder) &&
+                decorSettings.categoryOrder.length > 0
+              }
+              onReorderCategories={(orderedIds) =>
+                persistSettings({
+                  decorSettings: {
+                    ...decorSettings,
+                    categoryOrder: orderedIds,
+                  },
+                })
+              }
+              onResetCategoryOrder={() => {
+                const nextDecor = { ...decorSettings };
+                delete nextDecor.categoryOrder;
+                persistSettings({ decorSettings: nextDecor });
+              }}
               onAddCategory={(cat) =>
                 persistSettings({ addedCategories: [...addedCategories, cat] })
               }
@@ -851,6 +871,12 @@ export default function AdminApp() {
                 persistSettings({
                   addedCategories: addedCategories.filter((c) => c.id !== catId),
                   deletedCategoryIds: Array.from(new Set([...deletedCategoryIds, catId])),
+                  decorSettings: decorSettings?.categoryOrder
+                    ? {
+                        ...decorSettings,
+                        categoryOrder: decorSettings.categoryOrder.filter((id) => id !== catId),
+                      }
+                    : decorSettings,
                 })
               }
               onRestoreCategory={(catId) =>

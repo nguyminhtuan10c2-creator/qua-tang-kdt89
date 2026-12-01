@@ -29,7 +29,14 @@ import { CartDrawerModal } from './components/CartDrawerModal';
 import { WelcomeOnboardingModal } from './components/WelcomeOnboardingModal';
 import { FloatingWelcomeMascot } from './components/FloatingWelcomeMascot';
 import { DEFAULT_SITE_TEXTS, DEFAULT_SITE_SEO } from './components/SiteTextEditorModal';
-import { PRODUCTS, CATEGORIES, ComboItem, ProductItem, CategoryItem } from './data/products';
+import {
+  PRODUCTS,
+  CATEGORIES,
+  ComboItem,
+  ProductItem,
+  CategoryItem,
+  sortCategoriesByOrder,
+} from './data/products';
 import {
   CustomerAccount,
   VoucherItem,
@@ -331,13 +338,16 @@ export default function App() {
     [activeVouchers]
   );
 
-  // Combined all categories (CATEGORIES + addedCategories)
+  // Combined all categories (CATEGORIES + addedCategories), sorted by decorSettings.categoryOrder
   const allCategories = useMemo(() => {
     const customOnly = (addedCategories || []).filter(
       (ac) => !CATEGORIES.some((c) => c.id === ac.id)
     );
-    return [...CATEGORIES, ...customOnly];
-  }, [addedCategories]);
+    return sortCategoriesByOrder(
+      [...CATEGORIES, ...customOnly],
+      decorSettings?.categoryOrder
+    );
+  }, [addedCategories, decorSettings?.categoryOrder]);
 
   // Combined all active products list
   const allProducts = useMemo(() => {

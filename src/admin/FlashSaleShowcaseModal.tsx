@@ -91,6 +91,7 @@ interface FlashSaleShowcaseModalProps {
     product: ProductItem,
     focusSection?: 'program' | 'flash_sale' | 'livestream'
   ) => void;
+  onQuickEnableFlashSale?: () => Promise<void>;
 }
 
 const DEFAULT_FLASH_BADGE = 'Ưu đãi giá kho · Tự về giá thường khi hết giờ';
@@ -123,6 +124,7 @@ export const FlashSaleShowcaseModal: React.FC<FlashSaleShowcaseModalProps> = ({
   hiddenSections = [],
   onSaveShowcase,
   onEditPrice,
+  onQuickEnableFlashSale,
 }) => {
   const [activeTab, setActiveTab] = useState<ShowcaseModalTab>(initialTab);
 
@@ -201,7 +203,10 @@ export const FlashSaleShowcaseModal: React.FC<FlashSaleShowcaseModalProps> = ({
       setBadgeText(customTexts.flagshipBadge || DEFAULT_FLASH_BADGE);
       setTitleText(customTexts.flagshipTitle || DEFAULT_FLASH_TITLE);
       setHintText(customTexts.flagshipHint || DEFAULT_FLASH_HINT);
-      setShowSection(decorSettings?.showFlagshipDeals !== false);
+      setShowSection(
+        decorSettings?.showFlagshipDeals !== false &&
+          !hiddenSections.includes('flash_sale')
+      );
       const initialFlashEnd =
         decorSettings?.flashSaleEndTime !== undefined
           ? decorSettings.flashSaleEndTime
@@ -283,7 +288,8 @@ export const FlashSaleShowcaseModal: React.FC<FlashSaleShowcaseModalProps> = ({
       setSearchQuery('');
       setCategoryFilter('all');
       setSavedSuccess(false);
-  }, [isOpen, initialTab, customTexts, decorSettings, activeProducts, resolveDefaultIds]);
+      setSaveError('');
+  }, [isOpen, initialTab, customTexts, decorSettings, hiddenSections, activeProducts, resolveDefaultIds]);
 
   const isLiveTab = activeTab === 'livestream';
   const editingCampaign = useMemo(
@@ -673,29 +679,47 @@ export const FlashSaleShowcaseModal: React.FC<FlashSaleShowcaseModalProps> = ({
         {/* Above-the-fold status bar for Flash Sale tab */}
         {!isLiveTab && (
           <div
-            className={`px-4 sm:px-6 py-2 text-xs border-b flex flex-wrap items-center justify-between gap-2 shrink-0 ${
-              isMutedInSectionVisibility && showSection
+            className={`px-4 sm:px-6 py-2.5 text-xs border-b flex flex-wrap items-center justify-between gap-2 shrink-0 ${
+              !showSection || isMutedInSectionVisibility
                 ? 'bg-rose-50 border-rose-200 text-rose-900'
-                : !showSection
-                ? 'bg-slate-100 border-slate-200 text-slate-700'
                 : isFlashWindowRunning
                 ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
                 : 'bg-amber-50 border-amber-200 text-amber-900'
             }`}
           >
             <span className="font-semibold">
-              {isMutedInSectionVisibility && showSection
-                ? '⚠️ Khu Flash Sale đang bị tắt ở mục "Quản lý ẩn / hiện khối" — bấm "Lưu cả 2 khu ngay" để tự bật hiển thị lại ngoài trang bán hàng!'
-                : !showSection
-                ? 'Khu Flash Sale đang ẨN thủ công. Bấm nút "Khu Flash Sale: Đang ẨN" ở góc phải để bật lại.'
+              {!showSection
+                ? isMutedInSectionVisibility
+                  ? '⚠️ Khu Flash Sale đang bị TẮT ở mục "Quản lý ẩn / hiện khối" — bấm nút bên phải để bật hiển thị ngay!'
+                  : '⚠️ Khu Flash Sale đang ẨN thủ công — bấm nút bên phải để bật lại.'
+                : isMutedInSectionVisibility
+                ? '⚠️ Khu Flash Sale vẫn đang tắt ngoài trang khách — bấm "Bật hiển thị ngay" hoặc "Lưu cả 2 khu ngay" để mở lại!'
                 : isFlashWindowRunning
-                ? `✅ Đang trong khung giờ (${
+                ? `✅ Đang chạy khung giờ (${
                     flashWindowStatus.activeSlotLabel || 'Hôm nay'
-                  }) — nhớ bấm "Lưu cả 2 khu ngay" phía dưới nếu anh vừa sửa khung giờ!`
+                  }) — nhớ bấm "Lưu cả 2 khu ngay" nếu anh vừa sửa khung giờ!`
                 : flashWindowStatus.nextSlotLabel
                 ? `⏳ Hiện tại chưa tới khung giờ Flash Sale (Khung tiếp theo: ${flashWindowStatus.nextSlotLabel}).`
                 : '⏳ Đang chờ đến lịch Flash Sale cài trước.'}
             </span>
+            {(!showSection || isMutedInSectionVisibility) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setShowSection(true);
+                  if (onQuickEnableFlashSale) {
+                    void onQuickEnableFlashSale().catch((err) => {
+                      setSaveError(
+                        err instanceof Error ? err.message : 'Không thể bật Khu Flash Sale.'
+                      );
+                    });
+                  }
+                }}
+                className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer shrink-0 shadow-2xs"
+              >
+                Bật Khu Flash Sale ngay
+              </button>
+            )}
           </div>
         )}
 

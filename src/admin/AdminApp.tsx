@@ -955,6 +955,24 @@ export default function AdminApp() {
               onOpenDecorationModal={() => setIsDecorOpen(true)}
               onOpenSectionVisibility={() => setIsSectionVisOpen(true)}
               onOpenFlashSaleShowcase={(tab) => openShowcaseTab(tab)}
+              onToggleFlashSaleEnabled={() => {
+                const latest = rawSettingsRef.current;
+                const latestHidden = latest.hiddenSections || [];
+                const latestDecor = latest.decorSettings || DEFAULT_DECOR_SETTINGS;
+                const currentlyEnabled =
+                  latestDecor.showFlagshipDeals !== false &&
+                  !latestHidden.includes('flash_sale');
+                const nextHidden = currentlyEnabled
+                  ? Array.from(new Set([...latestHidden, 'flash_sale']))
+                  : latestHidden.filter((s) => s !== 'flash_sale');
+                void persistSettings({
+                  hiddenSections: nextHidden,
+                  decorSettings: {
+                    ...latestDecor,
+                    showFlagshipDeals: !currentlyEnabled,
+                  },
+                });
+              }}
               onToggleLivestreamActive={(next) => void handleToggleLivestreamActive(next)}
               onToggleCatalogTimeSlots={() => {
                 const currentlyEnabled =
@@ -1125,6 +1143,18 @@ export default function AdminApp() {
           setPriceModalFocusSection(focusSection || 'flash_sale');
           setIsPriceModalOpen(true);
         }}
+        onQuickEnableFlashSale={async () => {
+          const latest = rawSettingsRef.current;
+          const latestHidden = latest.hiddenSections || [];
+          const latestDecor = latest.decorSettings || DEFAULT_DECOR_SETTINGS;
+          await persistSettings({
+            hiddenSections: latestHidden.filter((s) => s !== 'flash_sale'),
+            decorSettings: {
+              ...latestDecor,
+              showFlagshipDeals: true,
+            },
+          });
+        }}
         onSaveShowcase={async ({
           flagshipBadge,
           flagshipTitle,
@@ -1148,9 +1178,11 @@ export default function AdminApp() {
           flashSaleTheme,
           livestreamTheme,
         }) => {
+          const latest = rawSettingsRef.current;
+          const latestHidden = latest.hiddenSections || [];
           const nextHiddenSections = showFlagshipDeals
-            ? hiddenSections.filter((s) => s !== 'flash_sale')
-            : hiddenSections;
+            ? latestHidden.filter((s) => s !== 'flash_sale')
+            : Array.from(new Set([...latestHidden, 'flash_sale']));
           await persistSettings({
             hiddenSections: nextHiddenSections,
             customTexts: {

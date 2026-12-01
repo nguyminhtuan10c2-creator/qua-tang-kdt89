@@ -15,6 +15,7 @@ interface AdminSiteSettingsPanelProps {
   onOpenDecorationModal: () => void;
   onOpenSectionVisibility: () => void;
   onOpenFlashSaleShowcase: (initialTab?: 'flash_sale' | 'livestream') => void;
+  onToggleFlashSaleEnabled?: () => void;
   onToggleLivestreamActive?: (nextActive: boolean) => void;
   onToggleCatalogTimeSlots?: () => void;
   onOpenBrandingImages: (targetId: string) => void;
@@ -35,6 +36,7 @@ export const AdminSiteSettingsPanel: React.FC<AdminSiteSettingsPanelProps> = ({
   onOpenDecorationModal,
   onOpenSectionVisibility,
   onOpenFlashSaleShowcase,
+  onToggleFlashSaleEnabled,
   onToggleLivestreamActive,
   onToggleCatalogTimeSlots,
   onOpenBrandingImages,
@@ -315,14 +317,30 @@ export const AdminSiteSettingsPanel: React.FC<AdminSiteSettingsPanelProps> = ({
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => onOpenFlashSaleShowcase('flash_sale')}
-              className="py-2.5 px-4 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-bold inline-flex items-center justify-center gap-2 shrink-0 cursor-pointer"
-            >
-              <span>Sửa Khu &amp; Giá Flash Sale</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
+            <div className="flex items-center gap-2 shrink-0 flex-wrap">
+              {onToggleFlashSaleEnabled && (
+                <button
+                  type="button"
+                  onClick={onToggleFlashSaleEnabled}
+                  className={`py-2.5 px-4 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                    isFlashEnabled
+                      ? 'bg-slate-200 hover:bg-slate-300 text-slate-800'
+                      : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs'
+                  }`}
+                >
+                  <Zap className="w-3.5 h-3.5" />
+                  <span>{isFlashEnabled ? 'Tắt Khu Flash Sale' : 'Bật Khu Flash Sale ngay'}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => onOpenFlashSaleShowcase('flash_sale')}
+                className="py-2.5 px-4 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-bold inline-flex items-center justify-center gap-2 shrink-0 cursor-pointer"
+              >
+                <span>Sửa Khu &amp; Giá Flash Sale</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
         </div>
 

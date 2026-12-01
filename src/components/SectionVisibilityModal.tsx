@@ -54,6 +54,13 @@ export const LANDING_PAGE_SECTIONS: SectionConfig[] = [
     badge: 'Kích cầu',
   },
   {
+    id: 'catalog_time_slots',
+    name: 'Đồng hồ "Khuyến mãi online" (Hôm nay đến 23:59) trong Danh mục SP',
+    description: 'Khung đồng hồ xanh dương 12:00 / 18:00 / 21:00 / Đóng cổng 23:59 nằm phía trên danh sách sản phẩm',
+    icon: <Clock className="w-4 h-4 text-sky-600" />,
+    badge: 'Đồng hồ DM',
+  },
+  {
     id: 'combos',
     name: 'Gói Combo thiết bị gia đình (Combo Quà tặng)',
     description: 'Combo Quà cho mẹ, Căn bếp ấm, Nhà mát (có thể ẩn/hiện từng combo)',

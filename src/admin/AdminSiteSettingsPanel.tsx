@@ -15,6 +15,7 @@ interface AdminSiteSettingsPanelProps {
   onOpenSectionVisibility: () => void;
   onOpenFlashSaleShowcase: (initialTab?: 'flash_sale' | 'livestream') => void;
   onToggleLivestreamActive?: (nextActive: boolean) => void;
+  onToggleCatalogTimeSlots?: () => void;
   onOpenBrandingImages: (targetId: string) => void;
   onToggleWelcomePopup?: () => void;
   onOpenVoucherEditor?: () => void;
@@ -34,6 +35,7 @@ export const AdminSiteSettingsPanel: React.FC<AdminSiteSettingsPanelProps> = ({
   onOpenSectionVisibility,
   onOpenFlashSaleShowcase,
   onToggleLivestreamActive,
+  onToggleCatalogTimeSlots,
   onOpenBrandingImages,
   onToggleWelcomePopup,
   onOpenVoucherEditor,
@@ -42,6 +44,9 @@ export const AdminSiteSettingsPanel: React.FC<AdminSiteSettingsPanelProps> = ({
   onOpenLegacyRecovery,
   onOpenShippingSettings,
 }) => {
+  const isCatalogClockEnabled =
+    decorSettings?.showCatalogTimeSlots !== false &&
+    !hiddenSections.includes('catalog_time_slots');
   const resolvedShipping = resolveShippingConfig(decorSettings?.shippingConfig);
   const isWelcomePopupEnabled =
     decorSettings?.showWelcomePopup !== false && !hiddenSections.includes('welcome_popup');
@@ -345,7 +350,7 @@ export const AdminSiteSettingsPanel: React.FC<AdminSiteSettingsPanelProps> = ({
               <span>Chương trình Sale & Đồng hồ đếm ngược</span>
             </div>
             <p className="text-xs text-slate-500 leading-relaxed">
-              Chỉnh ngày bắt đầu/kết thúc chiến dịch (11.11, Black Friday...), khung giờ Flash Sale và hiệu ứng trang trí.
+              Chỉnh ngày bắt đầu/kết thúc chiến dịch (11.11, Black Friday...), khung giờ Flash Sale và bật/tắt đồng hồ &quot;Khuyến mãi online&quot;.
             </p>
             <div className="pt-2 text-xs text-slate-700 space-y-1">
               <div>
@@ -358,17 +363,48 @@ export const AdminSiteSettingsPanel: React.FC<AdminSiteSettingsPanelProps> = ({
                   {decorSettings?.megaSaleConfig?.endDate || '2026-11-13T23:59'}
                 </strong>
               </div>
+              <div className="flex items-center gap-2 pt-1">
+                <span className="text-slate-400">Đồng hồ Khuyến mãi online (23:59):</span>
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                    isCatalogClockEnabled
+                      ? 'bg-sky-100 text-sky-800'
+                      : 'bg-slate-100 text-slate-600'
+                  }`}
+                >
+                  {isCatalogClockEnabled ? 'Đang HIỆN' : 'Đang TẮT'}
+                </span>
+              </div>
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onOpenDecorationModal}
-            className="w-full py-2.5 px-4 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <span>Chỉnh chiến dịch & Flash Sale</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
+          <div className="space-y-2">
+            {onToggleCatalogTimeSlots && (
+              <button
+                type="button"
+                onClick={onToggleCatalogTimeSlots}
+                className={`w-full py-2 px-4 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors ${
+                  isCatalogClockEnabled
+                    ? 'bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300'
+                    : 'bg-sky-600 hover:bg-sky-700 text-white'
+                }`}
+              >
+                <span>
+                  {isCatalogClockEnabled
+                    ? 'Tắt đồng hồ "Khuyến mãi online" (23:59)'
+                    : 'Bật lại đồng hồ "Khuyến mãi online"'}
+                </span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onOpenDecorationModal}
+              className="w-full py-2.5 px-4 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <span>Chỉnh chiến dịch & Flash Sale</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
 
         <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-4">

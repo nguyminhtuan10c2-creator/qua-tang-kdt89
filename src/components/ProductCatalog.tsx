@@ -66,6 +66,7 @@ interface ProductCatalogProps {
   onToggleHideProduct?: (productId: string) => void;
   onOpenManageVisibility?: () => void;
   customTexts?: Record<string, string>;
+  hiddenSections?: string[];
   onOpenVoucherWallet?: () => void;
   flashSaleProductIds?: string[];
 }
@@ -101,6 +102,7 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
   hiddenProductIds = [],
   onToggleHideProduct,
   onOpenManageVisibility,
+  hiddenSections = [],
   onOpenVoucherWallet,
   flashSaleProductIds = [],
 }) => {
@@ -528,9 +530,11 @@ export const ProductCatalog: React.FC<ProductCatalogProps> = ({
         </div>
 
         {/* =========================================================================
-            KHUNG GIỜ SĂN SALE (HIỂN THỊ KHI CHỌN DEAL SỐC HOẶC TẤT CẢ)
+            KHUNG GIỜ SĂN SALE (HIỂN THỊ KHI BẬT & CHỌN DEAL SỐC HOẶC TẤT CẢ)
            ========================================================================= */}
-        {(activeDealFilter === 'flash_deal' || activeDealFilter === 'all') && (
+        {decorSettings?.showCatalogTimeSlots !== false &&
+          !hiddenSections.includes('catalog_time_slots') &&
+          (activeDealFilter === 'flash_deal' || activeDealFilter === 'all') && (
           <FlashSaleTimeSlots
             decorSettings={decorSettings}
             activeCategoryTab={activeCategoryTab}

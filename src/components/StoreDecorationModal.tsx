@@ -36,6 +36,7 @@ interface StoreDecorationModalProps {
 
 export const DEFAULT_DECOR_SETTINGS: SiteDecorSettings = {
   showCountdown: true,
+  showCatalogTimeSlots: true,
   activeSaleCampaignId: 'daily_flash',
   allowCustomerSwitchCampaign: false,
   countdownTheme: 'red',
@@ -331,6 +332,32 @@ export const StoreDecorationModal: React.FC<StoreDecorationModalProps> = ({
                 <div className="w-11 h-6 bg-neutral-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-neutral-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-red-600"></div>
                 <span className="ml-2 text-xs font-bold text-neutral-700">
                   {formState.showCountdown ? 'Đang BẬT' : 'Đang TẮT'}
+                </span>
+              </label>
+            </div>
+
+            {/* Toggle đồng hồ "Khuyến mãi online" (23:59) trong Danh mục sản phẩm */}
+            <div className="p-3 rounded-xl bg-white border border-neutral-200 flex items-center justify-between gap-3">
+              <div>
+                <div className="text-xs font-bold text-neutral-900">
+                  Đồng hồ &quot;Khuyến mãi online&quot; (12:00 · 18:00 · 21:00 · 23:59)
+                </div>
+                <div className="text-[11px] text-neutral-500">
+                  Khung đồng hồ xanh dương nằm ngay trên danh sách nhóm sản phẩm
+                </div>
+              </div>
+              <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                <input
+                  type="checkbox"
+                  checked={formState.showCatalogTimeSlots !== false}
+                  onChange={(e) =>
+                    setFormState({ ...formState, showCatalogTimeSlots: e.target.checked })
+                  }
+                  className="sr-only peer"
+                />
+                <div className="w-10 h-5 bg-neutral-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-neutral-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-sky-600"></div>
+                <span className="ml-2 text-[11px] font-bold text-neutral-700">
+                  {formState.showCatalogTimeSlots !== false ? 'Đang HIỆN' : 'Đang TẮT'}
                 </span>
               </label>
             </div>

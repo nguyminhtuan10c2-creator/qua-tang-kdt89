@@ -930,6 +930,21 @@ export default function AdminApp() {
               onOpenSectionVisibility={() => setIsSectionVisOpen(true)}
               onOpenFlashSaleShowcase={(tab) => openShowcaseTab(tab)}
               onToggleLivestreamActive={(next) => void handleToggleLivestreamActive(next)}
+              onToggleCatalogTimeSlots={() => {
+                const currentlyEnabled =
+                  decorSettings?.showCatalogTimeSlots !== false &&
+                  !hiddenSections.includes('catalog_time_slots');
+                const nextHidden = currentlyEnabled
+                  ? Array.from(new Set([...hiddenSections, 'catalog_time_slots']))
+                  : hiddenSections.filter((s) => s !== 'catalog_time_slots');
+                void persistSettings({
+                  hiddenSections: nextHidden,
+                  decorSettings: {
+                    ...decorSettings,
+                    showCatalogTimeSlots: !currentlyEnabled,
+                  },
+                });
+              }}
               onOpenVoucherEditor={() => setIsVoucherEditorOpen(true)}
               onOpenHeroSlidesModal={() => setIsHeroSlidesOpen(true)}
               onOpenGoogleSheetsModal={() => setIsSheetsModalOpen(true)}
@@ -1006,15 +1021,25 @@ export default function AdminApp() {
           let nextHidden = hiddenSections;
           if (typeof hideRecipient === 'boolean') {
             if (hideRecipient && !hiddenSections.includes('gift_recipient')) {
-              nextHidden = [...hiddenSections, 'gift_recipient'];
-            } else if (!hideRecipient && hiddenSections.includes('gift_recipient')) {
-              nextHidden = hiddenSections.filter((s) => s !== 'gift_recipient');
+              nextHidden = [...nextHidden, 'gift_recipient'];
+            } else if (!hideRecipient && nextHidden.includes('gift_recipient')) {
+              nextHidden = nextHidden.filter((s) => s !== 'gift_recipient');
             }
+          }
+          if (newSettings.showCatalogTimeSlots === false) {
+            if (!nextHidden.includes('catalog_time_slots')) {
+              nextHidden = [...nextHidden, 'catalog_time_slots'];
+            }
+          } else {
+            nextHidden = nextHidden.filter((s) => s !== 'catalog_time_slots');
           }
           persistSettings({ decorSettings: newSettings, hiddenSections: nextHidden });
         }}
         onResetDecorSettings={() =>
-          persistSettings({ decorSettings: DEFAULT_DECOR_SETTINGS })
+          persistSettings({
+            decorSettings: DEFAULT_DECOR_SETTINGS,
+            hiddenSections: hiddenSections.filter((s) => s !== 'catalog_time_slots'),
+          })
         }
       />
 
@@ -1027,9 +1052,27 @@ export default function AdminApp() {
           const next = exists
             ? hiddenSections.filter((id) => id !== sectionId)
             : [...hiddenSections, sectionId];
-          persistSettings({ hiddenSections: next });
+          if (sectionId === 'catalog_time_slots') {
+            persistSettings({
+              hiddenSections: next,
+              decorSettings: {
+                ...decorSettings,
+                showCatalogTimeSlots: exists,
+              },
+            });
+          } else {
+            persistSettings({ hiddenSections: next });
+          }
         }}
-        onShowAllSections={() => persistSettings({ hiddenSections: [] })}
+        onShowAllSections={() =>
+          persistSettings({
+            hiddenSections: [],
+            decorSettings: {
+              ...decorSettings,
+              showCatalogTimeSlots: true,
+            },
+          })
+        }
       />
 
       <FlashSaleShowcaseModal

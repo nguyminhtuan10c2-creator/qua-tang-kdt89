@@ -917,6 +917,7 @@ export default function App() {
               customCategories={customCategories}
               customTexts={customTexts}
               decorSettings={decorSettings}
+              hiddenSections={hiddenSections}
               flashSaleProductIds={
                 flashWindow.isActive ? flagshipDeals.map((d) => d.id) : []
               }

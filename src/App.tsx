@@ -319,6 +319,8 @@ export default function App() {
       scheduleBoundaryMs(liveEndMs);
     }
 
+    syncClockIfWindowChanged();
+
     const periodicInterval = setInterval(syncClockIfWindowChanged, 10000);
     window.addEventListener('focus', syncClockIfWindowChanged);
     return () => {

@@ -1086,6 +1086,14 @@ export default function AdminApp() {
                 showCatalogTimeSlots: exists,
               },
             });
+          } else if (sectionId === 'flash_sale') {
+            persistSettings({
+              hiddenSections: next,
+              decorSettings: {
+                ...decorSettings,
+                showFlagshipDeals: exists,
+              },
+            });
           } else {
             persistSettings({ hiddenSections: next });
           }
@@ -1096,6 +1104,7 @@ export default function AdminApp() {
             decorSettings: {
               ...decorSettings,
               showCatalogTimeSlots: true,
+              showFlagshipDeals: true,
             },
           })
         }
@@ -1110,6 +1119,7 @@ export default function AdminApp() {
         deletedCategoryIds={deletedCategoryIds}
         customTexts={customTexts}
         decorSettings={decorSettings}
+        hiddenSections={hiddenSections}
         onEditPrice={(prod, focusSection) => {
           setPriceModalTarget(prod);
           setPriceModalFocusSection(focusSection || 'flash_sale');
@@ -1138,7 +1148,11 @@ export default function AdminApp() {
           flashSaleTheme,
           livestreamTheme,
         }) => {
+          const nextHiddenSections = showFlagshipDeals
+            ? hiddenSections.filter((s) => s !== 'flash_sale')
+            : hiddenSections;
           await persistSettings({
+            hiddenSections: nextHiddenSections,
             customTexts: {
               ...customTexts,
               flagshipBadge,

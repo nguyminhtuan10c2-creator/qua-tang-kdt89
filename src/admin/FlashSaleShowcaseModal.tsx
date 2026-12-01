@@ -61,6 +61,7 @@ interface FlashSaleShowcaseModalProps {
   deletedCategoryIds: string[];
   customTexts: Record<string, string>;
   decorSettings: SiteDecorSettings;
+  hiddenSections?: string[];
   onSaveShowcase: (params: {
     // Flash Sale Showcase
     flagshipBadge: string;
@@ -119,6 +120,7 @@ export const FlashSaleShowcaseModal: React.FC<FlashSaleShowcaseModalProps> = ({
   deletedCategoryIds,
   customTexts,
   decorSettings,
+  hiddenSections = [],
   onSaveShowcase,
   onEditPrice,
 }) => {
@@ -159,6 +161,7 @@ export const FlashSaleShowcaseModal: React.FC<FlashSaleShowcaseModalProps> = ({
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [isSaving, setIsSaving] = useState(false);
   const [savedSuccess, setSavedSuccess] = useState(false);
+  const [saveError, setSaveError] = useState('');
 
   const activeProducts = useMemo(
     () => products.filter((p) => !p.isDeleted),
@@ -420,6 +423,7 @@ export const FlashSaleShowcaseModal: React.FC<FlashSaleShowcaseModalProps> = ({
     },
     []
   );
+  const isMutedInSectionVisibility = hiddenSections.includes('flash_sale');
   const isFlashWindowRunning = flashWindowStatus.isActive;
   const isFlashEndExpired = flashWindowStatus.isExpired;
 
@@ -477,6 +481,7 @@ export const FlashSaleShowcaseModal: React.FC<FlashSaleShowcaseModalProps> = ({
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSaving(true);
+    setSaveError('');
     try {
       const cleanPriceRecord = (src: Record<string, string>) => {
         const out: Record<string, string> = {};
@@ -532,6 +537,10 @@ export const FlashSaleShowcaseModal: React.FC<FlashSaleShowcaseModalProps> = ({
         setSavedSuccess(false);
         onClose();
       }, 700);
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : 'Không thể lưu cài đặt. Anh vui lòng thử lại.';
+      setSaveError(msg);
     } finally {
       setIsSaving(false);
     }
@@ -660,6 +669,41 @@ export const FlashSaleShowcaseModal: React.FC<FlashSaleShowcaseModalProps> = ({
             </button>
           )}
         </div>
+
+        {/* Above-the-fold status bar for Flash Sale tab */}
+        {!isLiveTab && (
+          <div
+            className={`px-4 sm:px-6 py-2 text-xs border-b flex flex-wrap items-center justify-between gap-2 shrink-0 ${
+              isMutedInSectionVisibility && showSection
+                ? 'bg-rose-50 border-rose-200 text-rose-900'
+                : !showSection
+                ? 'bg-slate-100 border-slate-200 text-slate-700'
+                : isFlashWindowRunning
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                : 'bg-amber-50 border-amber-200 text-amber-900'
+            }`}
+          >
+            <span className="font-semibold">
+              {isMutedInSectionVisibility && showSection
+                ? '⚠️ Khu Flash Sale đang bị tắt ở mục "Quản lý ẩn / hiện khối" — bấm "Lưu cả 2 khu ngay" để tự bật hiển thị lại ngoài trang bán hàng!'
+                : !showSection
+                ? 'Khu Flash Sale đang ẨN thủ công. Bấm nút "Khu Flash Sale: Đang ẨN" ở góc phải để bật lại.'
+                : isFlashWindowRunning
+                ? `✅ Đang trong khung giờ (${
+                    flashWindowStatus.activeSlotLabel || 'Hôm nay'
+                  }) — nhớ bấm "Lưu cả 2 khu ngay" phía dưới nếu anh vừa sửa khung giờ!`
+                : flashWindowStatus.nextSlotLabel
+                ? `⏳ Hiện tại chưa tới khung giờ Flash Sale (Khung tiếp theo: ${flashWindowStatus.nextSlotLabel}).`
+                : '⏳ Đang chờ đến lịch Flash Sale cài trước.'}
+            </span>
+          </div>
+        )}
+
+        {saveError && (
+          <div className="mx-4 sm:mx-6 mt-3 px-3 py-2 rounded-lg bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700 shrink-0">
+            Lỗi khi lưu: {saveError}
+          </div>
+        )}
 
         <form onSubmit={handleSave} className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5">
           {/* Preview + Specific Zone Controls */}
@@ -951,7 +995,7 @@ export const FlashSaleShowcaseModal: React.FC<FlashSaleShowcaseModalProps> = ({
                         className="w-4 h-4 accent-rose-600"
                       />
                       <span>
-                        Bật Giá Flash Sale theo lịch (hết giờ tự tắt khu Flash Sale &amp; về giá thường)
+                        Áp dụng Giá Flash Sale riêng theo khung giờ (khi hết giờ hoặc bỏ tích, tự dùng giá bán thường)
                       </span>
                     </label>
 
@@ -962,7 +1006,7 @@ export const FlashSaleShowcaseModal: React.FC<FlashSaleShowcaseModalProps> = ({
                           : 'bg-amber-50 text-amber-800 border-amber-200'
                       }`}
                     >
-                      {!showSection || !flashSalePricesEnabled
+                      {!showSection
                         ? 'ĐANG TẮT (Đã tắt thủ công)'
                         : isFlashWindowRunning
                         ? flashWindowStatus.activeCampaignTitle

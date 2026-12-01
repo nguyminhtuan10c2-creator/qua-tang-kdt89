@@ -48,10 +48,10 @@ export const LANDING_PAGE_SECTIONS: SectionConfig[] = [
   },
   {
     id: 'flash_sale',
-    name: 'Thanh đồng hồ đếm ngược Flash Sale Giờ Vàng (Thường nhật)',
-    description: 'Đồng hồ đếm lùi giờ trong ngày, thanh % đã bán, nút Săn deal ngay',
+    name: 'Khu Flash Sale đầu trang & Đồng hồ đếm ngược',
+    description: 'Khối sản phẩm Flash Sale nổi bật đầu trang (nếu bật Khu Flash Sale) và đồng hồ đếm lùi',
     icon: <Clock className="w-4 h-4 text-red-500" />,
-    badge: 'Kích cầu',
+    badge: 'Flash Sale',
   },
   {
     id: 'catalog_time_slots',

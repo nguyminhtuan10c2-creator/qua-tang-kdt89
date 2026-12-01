@@ -4,6 +4,7 @@ import type { SiteDecorSettings } from '../lib/firebase';
 import { resolveVouchers, getTotalVoucherAmount } from '../data/vouchers';
 import { DEFAULT_HERO_SLIDES } from '../data/heroSlides';
 import { resolveShippingConfig } from '../lib/shipping';
+import { getFlashSaleWindowStatus } from '../lib/flashSalePricing';
 
 interface AdminSiteSettingsPanelProps {
   customTexts: Record<string, string>;
@@ -47,6 +48,9 @@ export const AdminSiteSettingsPanel: React.FC<AdminSiteSettingsPanelProps> = ({
   const isCatalogClockEnabled =
     decorSettings?.showCatalogTimeSlots !== false &&
     !hiddenSections.includes('catalog_time_slots');
+  const flashStatus = getFlashSaleWindowStatus(decorSettings, hiddenSections);
+  const isFlashEnabled =
+    decorSettings?.showFlagshipDeals !== false && !hiddenSections.includes('flash_sale');
   const resolvedShipping = resolveShippingConfig(decorSettings?.shippingConfig);
   const isWelcomePopupEnabled =
     decorSettings?.showWelcomePopup !== false && !hiddenSections.includes('welcome_popup');
@@ -274,12 +278,22 @@ export const AdminSiteSettingsPanel: React.FC<AdminSiteSettingsPanelProps> = ({
                 <span>Khu Flash Sale Hôm Nay (Độc lập với Livestream)</span>
                 <span
                   className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
-                    decorSettings?.showFlagshipDeals !== false
+                    !isFlashEnabled
+                      ? 'bg-slate-100 text-slate-600'
+                      : flashStatus.isActive
                       ? 'bg-emerald-100 text-emerald-800'
-                      : 'bg-slate-100 text-slate-600'
+                      : 'bg-amber-100 text-amber-800'
                   }`}
                 >
-                  {decorSettings?.showFlagshipDeals !== false ? 'Đang HIỆN' : 'Đang ẨN'}
+                  {!isFlashEnabled
+                    ? 'Đang ẨN'
+                    : flashStatus.isActive
+                    ? flashStatus.activeSlotLabel
+                      ? `Đang CHẠY · ${flashStatus.activeSlotLabel}`
+                      : 'Đang CHẠY'
+                    : flashStatus.nextSlotLabel
+                    ? `Ngoài khung giờ (Kế tiếp: ${flashStatus.nextSlotLabel})`
+                    : 'Đang HIỆN (Ngoài giờ)'}
                 </span>
               </div>
               <p className="text-xs text-slate-500 leading-relaxed">

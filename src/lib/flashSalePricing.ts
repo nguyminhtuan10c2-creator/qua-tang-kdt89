@@ -352,8 +352,7 @@ export function getFlashSaleWindowStatus(
 ): FlashSaleWindowStatus {
   if (
     decorSettings?.showFlagshipDeals === false ||
-    hiddenSections.includes('flash_sale') ||
-    decorSettings?.flashSalePricesEnabled === false
+    hiddenSections.includes('flash_sale')
   ) {
     return {
       isActive: false,
@@ -535,6 +534,8 @@ export function buildEffectiveCustomPrices(params: {
       flashRaw = normalizePriceStringVnd((fallbackFlashMap[prod.id] || '').trim());
     }
 
+    const isFlashPricingEnabled = decorSettings?.flashSalePricesEnabled !== false;
+
     if (livestreamStatus.isActive && liveRaw) {
       const hasDistinctRegular = regularSalePrice !== '' && regularSalePrice !== liveRaw;
       effectivePrices[prod.id] = {
@@ -547,7 +548,7 @@ export function buildEffectiveCustomPrices(params: {
         isLivestreamPriceActive: true,
         activePriceTier: 'livestream',
       };
-    } else if (windowStatus.isActive && flashRaw) {
+    } else if (windowStatus.isActive && isFlashPricingEnabled && flashRaw) {
       const hasDistinctRegular = regularSalePrice !== '' && regularSalePrice !== flashRaw;
       effectivePrices[prod.id] = {
         programPrice: flashRaw,

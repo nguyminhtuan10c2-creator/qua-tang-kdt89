@@ -31,6 +31,21 @@ export const RegistrationSection: React.FC<RegistrationSectionProps> = ({
     customTexts.registerSubtitle ||
     'Ưu đãi riêng cho đối tác · Chỉ cần nhập Số điện thoại, sale sẽ liên hệ xác nhận nhanh.';
   const recipientLabel = customTexts.recipientLabel || 'Anh muốn mua quà cho:';
+  const phoneLabel = customTexts.registerPhoneLabel || 'Số điện thoại liên hệ *';
+  const phonePlaceholder = customTexts.registerPhonePlaceholder || 'VD: 0988 xxx xxx';
+  const nameLabel = customTexts.registerNameLabel || 'Họ tên (tuỳ chọn)';
+  const namePlaceholder = customTexts.registerNamePlaceholder || 'VD: Anh Tuấn (Kỹ thuật/Thợ)';
+  const productLabel = customTexts.registerProductLabel || 'Sản phẩm quan tâm (tuỳ chọn)';
+  const productPlaceholder =
+    customTexts.registerProductPlaceholder || 'VD: Nồi Cuckoo, Quạt hơi nước, Tivi...';
+  const areaLabel =
+    customTexts.registerAreaLabel || 'Khu vực giao hàng / Nhận tại kho (tuỳ chọn)';
+  const areaPlaceholder =
+    customTexts.registerAreaPlaceholder ||
+    'VD: Lấy tại kho KDT-89, hoặc giao Quận/Huyện...';
+  const submitBtnText =
+    customTexts.registerSubmitBtn || 'Gửi thông tin – Giữ hàng cho tôi';
+  const policyNote = customTexts.registerPolicyNote || COMPANY_INFO.policyNote;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -155,27 +170,27 @@ export const RegistrationSection: React.FC<RegistrationSectionProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
                 <div>
                   <label className="block text-xs font-bold text-neutral-800 mb-1">
-                    Số điện thoại liên hệ *
+                    {phoneLabel}
                   </label>
                   <input
                     type="tel"
                     required
                     value={phoneNumber}
                     onChange={(e) => setPhoneNumber(e.target.value)}
-                    placeholder="VD: 0988 xxx xxx"
+                    placeholder={phonePlaceholder}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs sm:text-sm font-mono bg-white focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500 shadow-xs"
                   />
                 </div>
 
                 <div>
                   <label className="block text-xs font-semibold text-neutral-700 mb-1">
-                    Họ tên (tuỳ chọn)
+                    {nameLabel}
                   </label>
                   <input
                     type="text"
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
-                    placeholder="VD: Anh Tuấn (Kỹ thuật/Thợ)"
+                    placeholder={namePlaceholder}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs sm:text-sm bg-white focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500 shadow-xs"
                   />
                 </div>
@@ -185,26 +200,26 @@ export const RegistrationSection: React.FC<RegistrationSectionProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
                 <div>
                   <label className="block text-xs font-semibold text-neutral-700 mb-1">
-                    Sản phẩm quan tâm (tuỳ chọn)
+                    {productLabel}
                   </label>
                   <input
                     type="text"
                     value={interestedProducts}
                     onChange={(e) => setInterestedProducts(e.target.value)}
-                    placeholder="VD: Nồi Cuckoo, Quạt hơi nước, Tivi..."
+                    placeholder={productPlaceholder}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs sm:text-sm bg-white focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500 shadow-xs"
                   />
                 </div>
 
                 <div>
                   <label className="block text-xs font-semibold text-neutral-700 mb-1">
-                    Khu vực giao hàng / Nhận tại kho (tuỳ chọn)
+                    {areaLabel}
                   </label>
                   <input
                     type="text"
                     value={deliveryArea}
                     onChange={(e) => setDeliveryArea(e.target.value)}
-                    placeholder="VD: Lấy tại kho KDT-89, hoặc giao Quận/Huyện..."
+                    placeholder={areaPlaceholder}
                     className="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 text-xs sm:text-sm bg-white focus:outline-none focus:ring-2 focus:ring-rose-500/20 focus:border-rose-500 shadow-xs"
                   />
                 </div>
@@ -216,12 +231,12 @@ export const RegistrationSection: React.FC<RegistrationSectionProps> = ({
                   className="w-full py-3 px-6 rounded-xl bg-rose-600 hover:bg-rose-700 active:scale-[0.99] text-white font-semibold text-sm shadow-sm flex items-center justify-center gap-2 transition-all cursor-pointer"
                 >
                   <Send className="w-4 h-4" />
-                  <span>Gửi thông tin – Giữ hàng cho tôi</span>
+                  <span>{submitBtnText}</span>
                 </button>
               </div>
 
               <p className="text-[11px] text-center text-neutral-500 pt-1">
-                {COMPANY_INFO.policyNote}
+                {policyNote}
               </p>
             </form>
           )}

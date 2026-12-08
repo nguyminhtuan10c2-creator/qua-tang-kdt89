@@ -27,9 +27,19 @@ import {
   EyeOff,
 } from 'lucide-react';
 
+export type SiteTextEditorTab =
+  | 'presets'
+  | 'header_hero'
+  | 'combos_gift'
+  | 'catalog_why'
+  | 'steps_register'
+  | 'footer_contact'
+  | 'seo';
+
 interface SiteTextEditorModalProps {
   isOpen: boolean;
   onClose: () => void;
+  initialTab?: SiteTextEditorTab;
   customTexts: Record<string, string>;
   customSeo?: { title?: string; description?: string };
   onSaveTexts: (texts: Record<string, string>, seo: { title: string; description: string }) => void;
@@ -86,6 +96,16 @@ export const DEFAULT_SITE_TEXTS: Record<string, string> = {
   registerBadge: 'Đăng ký giữ hàng & nhận báo giá thợ',
   registerTitle: 'Điền thông tin – Sale KDT-89 hỗ trợ giữ hàng ngay',
   registerSubtitle: 'Ưu đãi riêng cho đối tác · Hàng có sẵn – giao nhanh · Giá và điều kiện lắp đặt sẽ được sale báo cụ thể trước khi anh chốt đơn.',
+  registerPhoneLabel: 'Số điện thoại liên hệ *',
+  registerPhonePlaceholder: 'VD: 0988 xxx xxx',
+  registerNameLabel: 'Họ tên (tuỳ chọn)',
+  registerNamePlaceholder: 'VD: Anh Tuấn (Kỹ thuật/Thợ)',
+  registerProductLabel: 'Sản phẩm quan tâm (tuỳ chọn)',
+  registerProductPlaceholder: 'VD: Nồi Cuckoo, Quạt hơi nước, Tivi...',
+  registerAreaLabel: 'Khu vực giao hàng / Nhận tại kho (tuỳ chọn)',
+  registerAreaPlaceholder: 'VD: Lấy tại kho KDT-89, hoặc giao Quận/Huyện...',
+  registerSubmitBtn: 'Gửi thông tin – Giữ hàng cho tôi',
+  registerPolicyNote: 'Số lượng có hạn tại kho, giá ưu đãi thợ và điều kiện lắp đặt cần được sale xác nhận trước khi chốt đơn.',
   showGiftRecipient: 'true',
   recipientLabel: 'Anh muốn mua quà cho:',
 
@@ -418,14 +438,13 @@ export const HOLIDAY_PRESETS: HolidayPreset[] = [
 export const SiteTextEditorModal: React.FC<SiteTextEditorModalProps> = ({
   isOpen,
   onClose,
+  initialTab = 'presets',
   customTexts,
   customSeo,
   onSaveTexts,
   onResetTexts,
 }) => {
-  const [activeTab, setActiveTab] = useState<
-    'presets' | 'header_hero' | 'combos_gift' | 'catalog_why' | 'steps_register' | 'footer_contact' | 'seo'
-  >('presets');
+  const [activeTab, setActiveTab] = useState<SiteTextEditorTab>(initialTab);
 
   const [texts, setTexts] = useState<Record<string, string>>({});
   const [seo, setSeo] = useState<{ title: string; description: string }>({
@@ -440,6 +459,7 @@ export const SiteTextEditorModal: React.FC<SiteTextEditorModalProps> = ({
 
   useEffect(() => {
     if (isOpen) {
+      setActiveTab(initialTab);
       setTexts({
         ...DEFAULT_SITE_TEXTS,
         ...customTexts,
@@ -451,7 +471,7 @@ export const SiteTextEditorModal: React.FC<SiteTextEditorModalProps> = ({
       setSavedSuccess(false);
       setAppliedPresetMsg(null);
     }
-  }, [isOpen, customTexts, customSeo]);
+  }, [isOpen, initialTab, customTexts, customSeo]);
 
   if (!isOpen) return null;
 
@@ -1194,8 +1214,21 @@ export const SiteTextEditorModal: React.FC<SiteTextEditorModalProps> = ({
               <div className="p-4 rounded-2xl bg-teal-50/60 border border-teal-200 space-y-3">
                 <h4 className="font-bold text-sm text-neutral-900 flex items-center gap-2">
                   <Phone className="w-4 h-4 text-teal-600" />
-                  <span>Khu vực Form nhận đăng ký tư vấn tại trang</span>
+                  <span>Khu vực Form nhận đăng ký giữ hàng &amp; tư vấn tại trang</span>
                 </h4>
+
+                <div>
+                  <label className="block text-xs font-bold text-neutral-700 mb-1">
+                    Nhãn nhỏ trên đầu Form (Badge):
+                  </label>
+                  <input
+                    type="text"
+                    value={texts.registerBadge || ''}
+                    onChange={(e) => handleTextChange('registerBadge', e.target.value)}
+                    placeholder="Vd: Đăng ký giữ hàng & nhận báo giá thợ"
+                    className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl border border-neutral-200 focus:outline-none focus:ring-2 focus:ring-rose-500 bg-white"
+                  />
+                </div>
 
                 <div>
                   <label className="block text-xs font-bold text-neutral-700 mb-1">
@@ -1221,6 +1254,116 @@ export const SiteTextEditorModal: React.FC<SiteTextEditorModalProps> = ({
                     placeholder="Vd: Ưu đãi riêng cho đối tác · Hàng có sẵn – giao nhanh · Báo giá và điều kiện lắp đặt trước khi chốt đơn."
                     className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl border border-neutral-200 focus:outline-none focus:ring-2 focus:ring-rose-500 bg-white"
                   />
+                </div>
+
+                <div className="pt-2 border-t border-teal-200/70 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-bold text-neutral-700 mb-1">
+                      Nhãn ô SĐT:
+                    </label>
+                    <input
+                      type="text"
+                      value={texts.registerPhoneLabel || ''}
+                      onChange={(e) => handleTextChange('registerPhoneLabel', e.target.value)}
+                      placeholder="Số điện thoại liên hệ *"
+                      className="w-full px-3 py-1.5 text-xs rounded-xl border border-neutral-200 focus:outline-none focus:ring-2 focus:ring-rose-500 bg-white"
+                    />
+                    <input
+                      type="text"
+                      value={texts.registerPhonePlaceholder || ''}
+                      onChange={(e) => handleTextChange('registerPhonePlaceholder', e.target.value)}
+                      placeholder="Gợi ý: VD: 0988 xxx xxx"
+                      className="w-full mt-1.5 px-3 py-1.5 text-[11px] rounded-xl border border-neutral-200 focus:outline-none focus:ring-2 focus:ring-rose-500 bg-white text-neutral-600"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-neutral-700 mb-1">
+                      Nhãn ô Họ tên:
+                    </label>
+                    <input
+                      type="text"
+                      value={texts.registerNameLabel || ''}
+                      onChange={(e) => handleTextChange('registerNameLabel', e.target.value)}
+                      placeholder="Họ tên (tuỳ chọn)"
+                      className="w-full px-3 py-1.5 text-xs rounded-xl border border-neutral-200 focus:outline-none focus:ring-2 focus:ring-rose-500 bg-white"
+                    />
+                    <input
+                      type="text"
+                      value={texts.registerNamePlaceholder || ''}
+                      onChange={(e) => handleTextChange('registerNamePlaceholder', e.target.value)}
+                      placeholder="Gợi ý: VD: Anh Tuấn (Kỹ thuật/Thợ)"
+                      className="w-full mt-1.5 px-3 py-1.5 text-[11px] rounded-xl border border-neutral-200 focus:outline-none focus:ring-2 focus:ring-rose-500 bg-white text-neutral-600"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-neutral-700 mb-1">
+                      Nhãn ô Sản phẩm quan tâm:
+                    </label>
+                    <input
+                      type="text"
+                      value={texts.registerProductLabel || ''}
+                      onChange={(e) => handleTextChange('registerProductLabel', e.target.value)}
+                      placeholder="Sản phẩm quan tâm (tuỳ chọn)"
+                      className="w-full px-3 py-1.5 text-xs rounded-xl border border-neutral-200 focus:outline-none focus:ring-2 focus:ring-rose-500 bg-white"
+                    />
+                    <input
+                      type="text"
+                      value={texts.registerProductPlaceholder || ''}
+                      onChange={(e) => handleTextChange('registerProductPlaceholder', e.target.value)}
+                      placeholder="Gợi ý: VD: Nồi Cuckoo, Quạt hơi nước, Tivi..."
+                      className="w-full mt-1.5 px-3 py-1.5 text-[11px] rounded-xl border border-neutral-200 focus:outline-none focus:ring-2 focus:ring-rose-500 bg-white text-neutral-600"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-neutral-700 mb-1">
+                      Nhãn ô Khu vực giao hàng:
+                    </label>
+                    <input
+                      type="text"
+                      value={texts.registerAreaLabel || ''}
+                      onChange={(e) => handleTextChange('registerAreaLabel', e.target.value)}
+                      placeholder="Khu vực giao hàng / Nhận tại kho (tuỳ chọn)"
+                      className="w-full px-3 py-1.5 text-xs rounded-xl border border-neutral-200 focus:outline-none focus:ring-2 focus:ring-rose-500 bg-white"
+                    />
+                    <input
+                      type="text"
+                      value={texts.registerAreaPlaceholder || ''}
+                      onChange={(e) => handleTextChange('registerAreaPlaceholder', e.target.value)}
+                      placeholder="Gợi ý: VD: Lấy tại kho KDT-89, hoặc giao Quận/Huyện..."
+                      className="w-full mt-1.5 px-3 py-1.5 text-[11px] rounded-xl border border-neutral-200 focus:outline-none focus:ring-2 focus:ring-rose-500 bg-white text-neutral-600"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-neutral-700 mb-1">
+                      Chữ trên nút Gửi (nút màu đỏ):
+                    </label>
+                    <input
+                      type="text"
+                      value={texts.registerSubmitBtn || ''}
+                      onChange={(e) => handleTextChange('registerSubmitBtn', e.target.value)}
+                      placeholder="Gửi thông tin – Giữ hàng cho tôi"
+                      className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl border border-neutral-200 focus:outline-none focus:ring-2 focus:ring-rose-500 bg-white font-semibold"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-neutral-700 mb-1">
+                      Dòng lưu ý nhỏ dưới đáy Form:
+                    </label>
+                    <input
+                      type="text"
+                      value={texts.registerPolicyNote || ''}
+                      onChange={(e) => handleTextChange('registerPolicyNote', e.target.value)}
+                      placeholder="Số lượng có hạn tại kho..."
+                      className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl border border-neutral-200 focus:outline-none focus:ring-2 focus:ring-rose-500 bg-white"
+                    />
+                  </div>
                 </div>
 
                 {/* Toggle & customize "Anh muốn mua quà cho ai" */}

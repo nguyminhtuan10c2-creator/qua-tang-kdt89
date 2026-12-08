@@ -6,12 +6,14 @@ import { DEFAULT_HERO_SLIDES } from '../data/heroSlides';
 import { resolveShippingConfig } from '../lib/shipping';
 import { getFlashSaleWindowStatus } from '../lib/flashSalePricing';
 
+import type { SiteTextEditorTab } from '../components/SiteTextEditorModal';
+
 interface AdminSiteSettingsPanelProps {
   customTexts: Record<string, string>;
   customSeo: { title?: string; description?: string };
   hiddenSections: string[];
   decorSettings: SiteDecorSettings;
-  onOpenSiteTextEditor: () => void;
+  onOpenSiteTextEditor: (initialTab?: SiteTextEditorTab) => void;
   onOpenDecorationModal: () => void;
   onOpenSectionVisibility: () => void;
   onOpenFlashSaleShowcase: (initialTab?: 'flash_sale' | 'livestream') => void;
@@ -166,7 +168,7 @@ export const AdminSiteSettingsPanel: React.FC<AdminSiteSettingsPanelProps> = ({
               )}
               <button
                 type="button"
-                onClick={onOpenSiteTextEditor}
+                onClick={() => onOpenSiteTextEditor()}
                 className="py-2.5 px-4 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-800 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <span>Sửa tiêu đề Pop-up</span>
@@ -365,14 +367,24 @@ export const AdminSiteSettingsPanel: React.FC<AdminSiteSettingsPanelProps> = ({
             </div>
           </div>
 
-          <button
-            type="button"
-            onClick={onOpenSiteTextEditor}
-            className="w-full py-2.5 px-4 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
-          >
-            <span>Mở trình sửa nội dung & SEO</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={() => onOpenSiteTextEditor('steps_register')}
+              className="w-full py-2 px-4 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-800 text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <span>Sửa Form đăng ký giữ hàng</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenSiteTextEditor()}
+              className="w-full py-2.5 px-4 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <span>Mở trình sửa nội dung & SEO</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
 
         <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-4">

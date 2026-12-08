@@ -40,7 +40,12 @@ import {
 import type { CustomerAccount } from '../data/vouchers';
 import { CATEGORIES, ProductItem, CategoryItem, sortCategoriesByOrder } from '../data/products';
 import { buildResolvedAdminProducts, ResolvedAdminProduct } from '../lib/productImportExport';
-import { DEFAULT_SITE_TEXTS, DEFAULT_SITE_SEO, SiteTextEditorModal } from '../components/SiteTextEditorModal';
+import {
+  DEFAULT_SITE_TEXTS,
+  DEFAULT_SITE_SEO,
+  SiteTextEditorModal,
+  SiteTextEditorTab,
+} from '../components/SiteTextEditorModal';
 import { DEFAULT_DECOR_SETTINGS, StoreDecorationModal } from '../components/StoreDecorationModal';
 import { ProductFormModal } from '../components/ProductFormModal';
 import { ProductPriceModal, CustomPrice } from '../components/ProductPriceModal';
@@ -129,6 +134,7 @@ export default function AdminApp() {
   const [imageModalTarget, setImageModalTarget] = useState<any>(null);
 
   const [isSiteTextOpen, setIsSiteTextOpen] = useState(false);
+  const [siteTextInitialTab, setSiteTextInitialTab] = useState<SiteTextEditorTab>('presets');
   const [isDecorOpen, setIsDecorOpen] = useState(false);
   const [isSectionVisOpen, setIsSectionVisOpen] = useState(false);
   const [isFlashSaleShowcaseOpen, setIsFlashSaleShowcaseOpen] = useState(false);
@@ -951,7 +957,10 @@ export default function AdminApp() {
               customSeo={customSeo}
               hiddenSections={hiddenSections}
               decorSettings={decorSettings}
-              onOpenSiteTextEditor={() => setIsSiteTextOpen(true)}
+              onOpenSiteTextEditor={(tab) => {
+                setSiteTextInitialTab(tab || 'presets');
+                setIsSiteTextOpen(true);
+              }}
               onOpenDecorationModal={() => setIsDecorOpen(true)}
               onOpenSectionVisibility={() => setIsSectionVisOpen(true)}
               onOpenFlashSaleShowcase={(tab) => openShowcaseTab(tab)}
@@ -1043,6 +1052,7 @@ export default function AdminApp() {
       <SiteTextEditorModal
         isOpen={isSiteTextOpen}
         onClose={() => setIsSiteTextOpen(false)}
+        initialTab={siteTextInitialTab}
         customTexts={customTexts}
         customSeo={customSeo}
         onSaveTexts={(newTexts, newSeo) =>
